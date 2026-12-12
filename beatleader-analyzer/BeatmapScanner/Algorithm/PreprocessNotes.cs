@@ -16,6 +16,17 @@ namespace Analyzer.BeatmapScanner.Algorithm
     /// </summary>
     internal class PreprocessNotes
     {
+        // Longest time between two notes of one swing, in seconds, by what they look like (ValidateSliders). Where top players
+        // stop cutting the two notes in one swing, from the replays of 8100 maps: it depends on the time and on whether the
+        // swing starts with a dot, not on the NJS (the limit was a distance, 1.3 m of NJS x time, so a map's sliders changed
+        // with its NJS, and dots followed by a note 1/4 beat later at 230 BPM were sliders at NJS 19).
+        // An arrow, then a note along its direction: one swing up to 0.07 s (98%), never from 0.075 s.
+        private const float SLIDER_MAX_GAP = 0.07f;
+        // A dot first: one swing for most players up to 0.055 s, 3 - 5% (arrow next) to 30% (dot next) at 0.06 - 0.07 s.
+        private const float DOT_SLIDER_MAX_GAP = 0.055f;
+        // Anything else (reversed or misaligned sliders): always one swing up to 0.02 s.
+        private const float ANY_MAX_GAP = 0.02f;
+
         /// <summary>
         /// Detects multi-note patterns and sets swing directions.
         /// Groups notes by proximity and validates/corrects angles based on geometry.
@@ -34,7 +45,7 @@ namespace Analyzer.BeatmapScanner.Algorithm
         
         /// <summary>
         /// Creates groups of notes that are close together in time.
-        /// Groups can contain simultaneous notes or notes very close in depth.
+        /// Groups can contain simultaneous notes or notes very close in time.
         /// </summary>
         private static List<List<int>> CreateNoteGroups(List<Cube> cubes)
         {
@@ -48,13 +59,12 @@ namespace Analyzer.BeatmapScanner.Algorithm
                 bool isSlider = false;
                 float expectedDuration = 1000;
 
-                // Add notes that are at the same time or very close in depth
+                // Add notes that are at the same time or very close in time
                 for (int j = i + 1; j < cubes.Count; j++)
                 {
                     // Get the previous note in the group (last added note)
                     int prevIndex = group[group.Count - 1];
                     float prevTime = cubes[prevIndex].Seconds;
-                    float prevNjs = cubes[prevIndex].Njs;
                     float timeDiff = Math.Abs(cubes[j].Seconds - prevTime);
 
                     // Check if simultaneous (same time)
@@ -64,19 +74,18 @@ namespace Analyzer.BeatmapScanner.Algorithm
                         continue;
                     }
 
-                    float distance = timeDiff * cubes[j].Njs;
-
                     // If previous note was a slider, we want to compare head note to current note for direction
                     Cube previous = cubes[group[0]];
 
                     // Grid distance scales the expected slider duration (1 = same spot, 2 = window, 3 = full grid).
                     float gridDistance = Math.Max(Math.Max(Math.Abs(previous.X - cubes[j].X), Math.Abs(previous.Y - cubes[j].Y)), 1);
 
-                    // distance <= 0.2 is a catch-all for reversed or misaligned sliders. The 1.3 limit also groups slow
-                    // sliders and very fast inline dots, which would be overweighted as separate swings, without merging
-                    // high-EBPM dot streams.
+                    // In seconds, never with the NJS: it doesn't change how a pattern is swung. A dot inline with the arrow
+                    // before it counts as a dot too (no path to follow).
                     isSlider = ValidateSliders(previous, cubes[j]);
-                    if ((distance < 1.3f && isSlider && cubes[j].JsonTime - previous.JsonTime <= expectedDuration * gridDistance * 2) || distance <= 0.2f)
+                    bool inline = previous.X == cubes[j].X && previous.Y == cubes[j].Y;
+                    float maxGap = previous.CutDirection == 8 || inline ? DOT_SLIDER_MAX_GAP : SLIDER_MAX_GAP;
+                    if ((timeDiff <= maxGap && isSlider && cubes[j].JsonTime - previous.JsonTime <= expectedDuration * gridDistance * 2) || timeDiff <= ANY_MAX_GAP)
                     {
                         if (expectedDuration == 1000)
                         {

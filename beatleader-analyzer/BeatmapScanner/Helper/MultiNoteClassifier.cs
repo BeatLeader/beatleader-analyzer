@@ -181,7 +181,7 @@ namespace beatleader_analyzer.BeatmapScanner.Helper
         }
 
         /// <summary>
-        /// Checks if two adjacent notes form a Stack (aligned in swing direction).
+        /// Checks if two adjacent notes form a Stack (aligned with their arrows).
         /// Includes orthogonally adjacent (horizontal/vertical) and diagonally adjacent notes.
         /// </summary>
         private static bool IsStack(SwingData swing)
@@ -201,7 +201,7 @@ namespace beatleader_analyzer.BeatmapScanner.Helper
 
             if (!isAdjacent) return false;
 
-            return IsAlignedInSwingDirection(note1, note2, swing.Direction);
+            return IsAlignedWithArrows(note1, note2);
         }
 
         /// <summary>
@@ -247,9 +247,9 @@ namespace beatleader_analyzer.BeatmapScanner.Helper
         }
 
         /// <summary>
-        /// Checks if two notes form a Window (notes with gaps, aligned in swing direction).
+        /// Checks if two notes form a Window (notes with gaps, aligned with their arrows).
         /// Slanted windows: same arrow direction, but the note-to-note angle differs from it and is not cardinal or pure
-        /// diagonal. Everything else that is gapped and aligned with the swing direction is a regular window.
+        /// diagonal. Everything else that is gapped and aligned with the arrows is a regular window.
         /// </summary>
         private static bool IsWindow(SwingData swing, out bool isSlanted)
         {
@@ -291,22 +291,22 @@ namespace beatleader_analyzer.BeatmapScanner.Helper
                                                 lineDiff == layerDiff;                // Pure diagonal
 
                 // Slanted: snap angle differs from the arrow and the offset is not cardinal/pure diagonal
-                if (!isDirectlyAligned && !isCardinalOrPureDiagonal && IsAlignedInSwingDirection(note1, note2, swing.Direction))
+                if (!isDirectlyAligned && !isCardinalOrPureDiagonal && IsAlignedWithArrows(note1, note2))
                 {
                     isSlanted = true;
                     return true;
                 }
                 
-                if (IsAlignedInSwingDirection(note1, note2, swing.Direction))
+                if (IsAlignedWithArrows(note1, note2))
                 {
                     isSlanted = false;
                     return true;
                 }
             }
 
-            // Regular window if the notes line up with the swing direction
+            // Regular window if the notes line up with the arrows
             isSlanted = false;
-            return IsAlignedInSwingDirection(note1, note2, swing.Direction);
+            return IsAlignedWithArrows(note1, note2);
         }
 
         /// <summary>
@@ -370,42 +370,23 @@ namespace beatleader_analyzer.BeatmapScanner.Helper
         }
 
         /// <summary>
-        /// Checks if the note offset lies along the given swing direction (order-independent), using 45 degree sectors.
+        /// Checks if the two notes line up with the way they are cut (either order): their offset is within 67.5 degrees of
+        /// the arrow's axis (the closest one when the notes have different arrows), and always for two dots. Only the notes as
+        /// mapped count, not the swing's direction: that one is how players cut it (the parity model), it can be far from
+        /// the arrow on a window or stack and would drop some of them.
         /// </summary>
-        private static bool IsAlignedInSwingDirection(Cube note1, Cube note2, double direction)
+        private static bool IsAlignedWithArrows(Cube note1, Cube note2)
         {
-            int lineDiff = note2.X - note1.X;
-            int layerDiff = note2.Y - note1.Y;
+            if (note1.CutDirection == 8 && note2.CutDirection == 8) return true;
+            double line = CalculateSnapAngle(note1, note2);
+            return IsAlignedWithArrow(note1, line) || IsAlignedWithArrow(note2, line);
+        }
 
-            return direction switch
-            {
-                // Up (90°): notes vertically aligned, layer difference exists
-                >= 67.5 and <= 112.5 => lineDiff == 0 && layerDiff != 0,
-
-                // Down (270°): notes vertically aligned, layer difference exists
-                >= 247.5 and <= 292.5 => lineDiff == 0 && layerDiff != 0,
-
-                // Left (180°): notes horizontally aligned, line difference exists
-                >= 157.5 and <= 202.5 => layerDiff == 0 && lineDiff != 0,
-
-                // Right (0°): notes horizontally aligned, line difference exists
-                <= 22.5 or >= 337.5 => layerDiff == 0 && lineDiff != 0,
-
-                // Diagonal directions: both line and layer must differ in correct quadrant
-                // Up-Left (135°)
-                >= 112.5 and <= 157.5 => layerDiff > 0 && lineDiff < 0 || layerDiff < 0 && lineDiff > 0,
-
-                // Up-Right (45°)
-                >= 22.5 and <= 67.5 => layerDiff > 0 && lineDiff > 0 || layerDiff < 0 && lineDiff < 0,
-
-                // Down-Left (225°)
-                >= 202.5 and <= 247.5 => layerDiff < 0 && lineDiff < 0 || layerDiff > 0 && lineDiff > 0,
-
-                // Down-Right (315°)
-                >= 292.5 and <= 337.5 => layerDiff < 0 && lineDiff > 0 || layerDiff > 0 && lineDiff < 0,
-
-                _ => false
-            };
+        private static bool IsAlignedWithArrow(Cube note, double line)
+        {
+            if (note.CutDirection == 8) return false;
+            double arrow = Common.DirectionToDegree[note.CutDirection] + note.AngleOffset;
+            return Common.IsSameDir(line, arrow) || Common.IsSameDir(line + 180, arrow);
         }
 
         #endregion
