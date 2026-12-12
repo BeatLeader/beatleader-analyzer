@@ -1,23 +1,18 @@
-﻿using beatleader_analyzer.BeatmapScanner.Data;
+using Analyzer.BeatmapScanner.Data;
+using beatleader_analyzer.BeatmapScanner.Data;
+using System;
 
-namespace beatleader_analyzer.BeatmapScanner.Helper
+namespace beatleader_analyzer.BeatmapScanner.Helper;
+
+/// <summary>+1% per NJS above 24, up to 50 NJS.</summary>
+internal static class NjsBuff
 {
-    internal class NjsBuff
+    private const float Start = 24;
+    private const float End = 50;
+
+    public static double Of(SwingData swing, Modifiers modifiers)
     {
-        public static double CalculateNjsBuff(float njs, Modifiers modifiers)
-        {
-            // We need to take into account of both speed modifier and njs modifier
-            njs = njs * modifiers.speedMult * modifiers.njsMult;
-
-            // Cap at 50
-            if (njs > 50) njs = 50;
-
-            double buff = 1f;
-            if (njs > 24)
-            {
-                buff = 1 + 0.01 * (njs - 24);
-            }
-            return buff;
-        }
+        float njs = swing.Cubes[0].Njs * modifiers.Speed * modifiers.Njs;
+        return 1 + 0.01 * (Math.Clamp(njs, Start, End) - Start);
     }
 }

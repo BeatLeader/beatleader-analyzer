@@ -2,412 +2,84 @@ using Analyzer.BeatmapScanner.Data;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static beatleader_analyzer.BeatmapScanner.Helper.Common;
 
-namespace beatleader_analyzer.BeatmapScanner.Helper
+namespace beatleader_analyzer.BeatmapScanner.Helper;
+
+/// <summary>Names the swings with several notes: stacks, towers, windows and sliders.</summary>
+internal static class MultiNoteClassifier
 {
-    /// <summary>
-    /// Classifies multi-note hits (stacks, windows, towers, sliders), both for statistics counts and swing labels.
-    /// </summary>
-    internal class MultiNoteClassifier
+    public const string Single = "Single";
+    public const string Stack = "Stack";
+    public const string Tower = "Tower";
+    public const string Window = "Window";
+    public const string SlantedWindow = "Slanted Window";
+    public const string Slider = "Slider";
+    public const string CurvedSlider = "Curved Slider";
+    /// <summary>Notes at the same time in any other shape</summary>
+    public const string Other = "Multi-Note";
+
+    private const float SameTimeBeats = 0.001f;
+
+    public static void Label(List<SwingData> swings)
     {
-        /// <summary>
-        /// Time tolerance (in beats) for considering notes "simultaneous".
-        /// </summary>
-        private const float SIMULTANEOUS_TIME_TOLERANCE = 0.001f;
+        foreach (var swing in swings) swing.PatternType = Classify(swing);
+    }
 
-        /// <summary>
-        /// Returns statistics with counts of each multi-note hit type. Does not label swings.
-        /// </summary>
-        public static Statistics CountMultiNoteHits(List<SwingData> swingData)
+    private static string Classify(SwingData swing)
+    {
+        var notes = swing.Cubes;
+        if (notes.Count == 1) return Single;
+        if (notes.Any(n => Math.Abs(n.BpmTime - notes[0].BpmTime) > SameTimeBeats)) return IsCurved(notes) ? CurvedSlider : Slider;
+        if (notes.Count == 2 && IsAlongDirection(notes[0], notes[1], swing.Direction))
         {
-            var stats = new Statistics();
-
-            if (swingData == null || swingData.Count == 0)
-            {
-                return stats;
-            }
-
-            foreach (var swing in swingData)
-            {
-                if (swing.Cubes.Count < 2)
-                {
-                    continue;
-                }
-
-                ClassifyAndCountMultiNoteHit(swing, stats);
-            }
-
-            return stats;
+            if (AreAdjacent(notes[0], notes[1])) return Stack;
+            return IsSlanted(notes[0], notes[1]) ? SlantedWindow : Window;
         }
+        return notes.Count == 3 && IsTower(notes) ? Tower : Other;
+    }
 
-        /// <summary>
-        /// Assigns multi-note hit type labels to swings based on their constituent notes.
-        /// </summary>
-        public static void LabelSwingMultiNoteHits(List<SwingData> swingData)
+    private static bool AreAdjacent(Cube a, Cube b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y)) == 1;
+
+    // Three adjacent notes in a line
+    private static bool IsTower(List<Cube> notes)
+    {
+        var ordered = notes.OrderBy(n => n.X).ThenBy(n => n.Y).ToList();
+        return AreAdjacent(ordered[0], ordered[1]) && AreAdjacent(ordered[1], ordered[2]) && !IsCurved(ordered);
+    }
+
+    private static bool IsCurved(List<Cube> notes)
+    {
+        for (int i = 2; i < notes.Count; i++)
         {
-            if (swingData == null || swingData.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var swing in swingData)
-            {
-                if (swing.Cubes.Count < 2)
-                {
-                    swing.PatternType = "Single";
-                    continue;
-                }
-
-                swing.PatternType = DetermineMultiNoteHitType(swing);
-            }
+            Cube a = notes[i - 2], b = notes[i - 1], c = notes[i];
+            if ((b.X - a.X) * (c.Y - b.Y) != (b.Y - a.Y) * (c.X - b.X)) return true;
         }
+        return false;
+    }
 
-        /// <summary>
-        /// Classifies a multi-note hit and increments the appropriate statistics counter.
-        /// </summary>
-        private static void ClassifyAndCountMultiNoteHit(SwingData swing, Statistics stats)
+    // Two notes with the same arrow, which doesn't point from one to the other (a knight's move apart, for example)
+    private static bool IsSlanted(Cube a, Cube b)
+    {
+        if (a.IsDot || a.CutDirection != b.CutDirection) return false;
+
+        int columns = Math.Abs(a.X - b.X), rows = Math.Abs(a.Y - b.Y);
+        if (columns == 0 || rows == 0 || columns == rows) return false;
+
+        double angle = Math.Atan2(b.Y - a.Y, b.X - a.X) * 180.0 / Math.PI;
+        return !IsSameDir(angle, DirectionToDegree[a.CutDirection] + a.AngleOffset, 5.0);
+    }
+
+    // Whether the line between the notes goes the way of the swing, in either order
+    private static bool IsAlongDirection(Cube a, Cube b, double direction)
+    {
+        int columns = b.X - a.X, rows = b.Y - a.Y;
+        return direction switch
         {
-            int noteCount = swing.Cubes.Count;
-            bool isSimultaneous = AreNotesSimultaneous(swing);
-
-            if (isSimultaneous)
-            {
-                bool isWindow = IsWindow(swing, out bool isSlanted);
-                bool isTower = IsTower(swing);
-                bool isStack = IsStack(swing);
-                
-                if (isWindow)
-                {
-                    if (isSlanted)
-                    {
-                        stats.SlantedWindows++;
-                    }
-                    else
-                    {
-                        stats.Windows++;
-                    }
-                }
-                else if (isTower)
-                {
-                    stats.Towers++;
-                }
-                else if (isStack)
-                {
-                    stats.Stacks++;
-                }
-            }
-            else
-            {
-                if (noteCount >= 2)
-                {
-                    if (IsCurvedSlider(swing))
-                    {
-                        stats.CurvedSliders++;
-                    }
-                    else
-                    {
-                        stats.Sliders++;
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Determines the specific multi-note hit type and returns its string label.
-        /// </summary>
-        private static string DetermineMultiNoteHitType(SwingData swing)
-        {
-            int noteCount = swing.Cubes.Count;
-            bool isSimultaneous = AreNotesSimultaneous(swing);
-
-            if (isSimultaneous)
-            {
-                if (noteCount == 2)
-                {
-                    if (IsStack(swing))
-                    {
-                        return "Stack";
-                    }
-                    else if (IsWindow(swing, out bool isSlanted))
-                    {
-                        return isSlanted ? "Slanted Window" : "Window";
-                    }
-                }
-                else if (noteCount >= 3)
-                {
-                    if (IsTower(swing))
-                    {
-                        return "Tower";
-                    }
-                }
-                return "Multi-Note";
-            }
-            else
-            {
-                if (noteCount >= 2)
-                {
-                    if (IsCurvedSlider(swing))
-                    {
-                        return "Curved Slider";
-                    }
-                    else
-                    {
-                        return "Slider";
-                    }
-                }
-            }
-
-            return "Pattern";
-        }
-
-        #region Classification Methods
-
-        /// <summary>
-        /// Checks if all notes in a swing occur at the same time (within tolerance).
-        /// </summary>
-        private static bool AreNotesSimultaneous(SwingData swing)
-        {
-            if (swing.Cubes.Count < 2) return false;
-
-            float firstTime = swing.Cubes[0].BpmTime;
-            for (int i = 1; i < swing.Cubes.Count; i++)
-            {
-                if (Math.Abs(swing.Cubes[i].BpmTime - firstTime) > SIMULTANEOUS_TIME_TOLERANCE)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// Checks if two adjacent notes form a Stack (aligned in swing direction).
-        /// Includes orthogonally adjacent (horizontal/vertical) and diagonally adjacent notes.
-        /// </summary>
-        private static bool IsStack(SwingData swing)
-        {
-            if (swing.Cubes.Count != 2) return false;
-
-            Cube note1 = swing.Cubes[0];
-            Cube note2 = swing.Cubes[1];
-
-            int lineDiff = Math.Abs(note1.X - note2.X);
-            int layerDiff = Math.Abs(note1.Y - note2.Y);
-
-            // Check for adjacency: orthogonal (h/v) or diagonal
-            bool isOrthogonallyAdjacent = lineDiff == 1 && layerDiff == 0 || lineDiff == 0 && layerDiff == 1;
-            bool isDiagonallyAdjacent = lineDiff == 1 && layerDiff == 1;
-            bool isAdjacent = isOrthogonallyAdjacent || isDiagonallyAdjacent;
-
-            if (!isAdjacent) return false;
-
-            return IsAlignedInSwingDirection(note1, note2, swing.Direction);
-        }
-
-        /// <summary>
-        /// Checks if three notes form a Tower: adjacent cells in one vertical, horizontal, or diagonal line.
-        /// </summary>
-        private static bool IsTower(SwingData swing)
-        {
-            if (swing.Cubes.Count != 3) return false;
-
-            Cube note1 = swing.Cubes[0];
-            Cube note2 = swing.Cubes[1];
-            Cube note3 = swing.Cubes[2];
-
-            bool verticalLine = note1.X == note2.X && note2.X == note3.X;
-            bool horizontalLine = note1.Y == note2.Y && note2.Y == note3.Y;
-
-            if (verticalLine)
-            {
-                var layers = new[] { note1.Y, note2.Y, note3.Y };
-                Array.Sort(layers);
-                return layers[1] - layers[0] == 1 && layers[2] - layers[1] == 1;
-            }
-
-            if (horizontalLine)
-            {
-                var lines = new[] { note1.X, note2.X, note3.X };
-                Array.Sort(lines);
-                return lines[1] - lines[0] == 1 && lines[2] - lines[1] == 1;
-            }
-
-            // Diagonal tower
-            int vec1X = note2.X - note1.X;
-            int vec1Y = note2.Y - note1.Y;
-            int vec2X = note3.X - note2.X;
-            int vec2Y = note3.Y - note2.Y;
-
-            bool isCollinear = vec1X * vec2Y - vec1Y * vec2X == 0;
-            bool isDiagonal1 = Math.Abs(vec1X) == 1 && Math.Abs(vec1Y) == 1;
-            bool isDiagonal2 = Math.Abs(vec2X) == 1 && Math.Abs(vec2Y) == 1;
-            bool sameDirection = vec1X == vec2X && vec1Y == vec2Y;
-
-            return isCollinear && isDiagonal1 && isDiagonal2 && sameDirection;
-        }
-
-        /// <summary>
-        /// Checks if two notes form a Window (notes with gaps, aligned in swing direction).
-        /// Slanted windows: same arrow direction, but the note-to-note angle differs from it and is not cardinal or pure
-        /// diagonal. Everything else that is gapped and aligned with the swing direction is a regular window.
-        /// </summary>
-        private static bool IsWindow(SwingData swing, out bool isSlanted)
-        {
-            isSlanted = false;
-
-            if (swing.Cubes.Count != 2) return false;
-
-            Cube note1 = swing.Cubes[0];
-            Cube note2 = swing.Cubes[1];
-
-            int lineDiff = Math.Abs(note1.X - note2.X);
-            int layerDiff = Math.Abs(note1.Y - note2.Y);
-
-            // Must have at least one gap (distance >= 2 in at least one direction)
-            bool hasGap = lineDiff >= 2 && layerDiff == 0 ||
-                         lineDiff == 0 && layerDiff >= 2 ||
-                         lineDiff >= 1 && layerDiff >= 1 && lineDiff + layerDiff >= 3;
-
-            if (!hasGap)
-            {
-                return false;
-            }
-
-            // Same arrow direction: potential slanted window
-            if (HaveSameCutDirection(note1, note2))
-            {
-                double snapAngle = CalculateSnapAngle(note1, note2);
-                
-                double cutDirectionAngle = Common.DirectionToDegree[note1.CutDirection] + note1.AngleOffset;
-                cutDirectionAngle = (cutDirectionAngle + 360.0) % 360.0;
-
-                double angleDiff = Math.Abs(snapAngle - cutDirectionAngle);
-                if (angleDiff > 180) angleDiff = 360 - angleDiff;
-
-                bool isDirectlyAligned = angleDiff < 5.0; // Small tolerance for floating point
-                
-                // Cardinal: one diff is 0. Pure diagonal: line diff equals layer diff, e.g. (0,0) to (2,2).
-                bool isCardinalOrPureDiagonal = lineDiff == 0 || layerDiff == 0 ||  // Cardinal
-                                                lineDiff == layerDiff;                // Pure diagonal
-
-                // Slanted: snap angle differs from the arrow and the offset is not cardinal/pure diagonal
-                if (!isDirectlyAligned && !isCardinalOrPureDiagonal && IsAlignedInSwingDirection(note1, note2, swing.Direction))
-                {
-                    isSlanted = true;
-                    return true;
-                }
-                
-                if (IsAlignedInSwingDirection(note1, note2, swing.Direction))
-                {
-                    isSlanted = false;
-                    return true;
-                }
-            }
-
-            // Regular window if the notes line up with the swing direction
-            isSlanted = false;
-            return IsAlignedInSwingDirection(note1, note2, swing.Direction);
-        }
-
-        /// <summary>
-        /// Checks if a slider is curved (not all notes are collinear).
-        /// </summary>
-        private static bool IsCurvedSlider(SwingData swing)
-        {
-            if (swing.Cubes.Count < 3) return false;
-
-            for (int i = 1; i < swing.Cubes.Count - 1; i++)
-            {
-                Cube prev = swing.Cubes[i - 1];
-                Cube curr = swing.Cubes[i];
-                Cube next = swing.Cubes[i + 1];
-
-                int vec1X = curr.X - prev.X;
-                int vec1Y = curr.Y - prev.Y;
-                int vec2X = next.X - curr.X;
-                int vec2Y = next.Y - curr.Y;
-
-                int crossProduct = vec1X * vec2Y - vec1Y * vec2X;
-                if (crossProduct != 0)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        #endregion
-
-        #region Helper Methods
-
-        /// <summary>
-        /// Checks if two notes have the same CutDirection (ignoring AngleOffset).
-        /// </summary>
-        private static bool HaveSameCutDirection(Cube note1, Cube note2)
-        {
-            // Dots never count
-            if (note1.CutDirection == 8 || note2.CutDirection == 8)
-            {
-                return false;
-            }
-
-            return note1.CutDirection == note2.CutDirection;
-        }
-
-        /// <summary>
-        /// Calculates the snap angle based on note positions.
-        /// </summary>
-        private static double CalculateSnapAngle(Cube note1, Cube note2)
-        {
-            int lineDiff = note2.X - note1.X;
-            int layerDiff = note2.Y - note1.Y;
-
-            double angleRadians = Math.Atan2(layerDiff, lineDiff);
-            double angleDegrees = angleRadians * 180.0 / Math.PI;
-
-            return (angleDegrees + 360.0) % 360.0;
-        }
-
-        /// <summary>
-        /// Checks if the note offset lies along the given swing direction (order-independent), using 45 degree sectors.
-        /// </summary>
-        private static bool IsAlignedInSwingDirection(Cube note1, Cube note2, double direction)
-        {
-            int lineDiff = note2.X - note1.X;
-            int layerDiff = note2.Y - note1.Y;
-
-            return direction switch
-            {
-                // Up (90°): notes vertically aligned, layer difference exists
-                >= 67.5 and <= 112.5 => lineDiff == 0 && layerDiff != 0,
-
-                // Down (270°): notes vertically aligned, layer difference exists
-                >= 247.5 and <= 292.5 => lineDiff == 0 && layerDiff != 0,
-
-                // Left (180°): notes horizontally aligned, line difference exists
-                >= 157.5 and <= 202.5 => layerDiff == 0 && lineDiff != 0,
-
-                // Right (0°): notes horizontally aligned, line difference exists
-                <= 22.5 or >= 337.5 => layerDiff == 0 && lineDiff != 0,
-
-                // Diagonal directions: both line and layer must differ in correct quadrant
-                // Up-Left (135°)
-                >= 112.5 and <= 157.5 => layerDiff > 0 && lineDiff < 0 || layerDiff < 0 && lineDiff > 0,
-
-                // Up-Right (45°)
-                >= 22.5 and <= 67.5 => layerDiff > 0 && lineDiff > 0 || layerDiff < 0 && lineDiff < 0,
-
-                // Down-Left (225°)
-                >= 202.5 and <= 247.5 => layerDiff < 0 && lineDiff < 0 || layerDiff > 0 && lineDiff > 0,
-
-                // Down-Right (315°)
-                >= 292.5 and <= 337.5 => layerDiff < 0 && lineDiff > 0 || layerDiff > 0 && lineDiff < 0,
-
-                _ => false
-            };
-        }
-
-        #endregion
+            >= 67.5 and <= 112.5 or >= 247.5 and <= 292.5 => columns == 0 && rows != 0,
+            <= 22.5 or >= 337.5 or >= 157.5 and <= 202.5 => rows == 0 && columns != 0,
+            > 22.5 and < 67.5 or > 202.5 and < 247.5 => columns * rows > 0,
+            _ => columns * rows < 0,
+        };
     }
 }

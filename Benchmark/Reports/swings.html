@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swings - {{SONG}}</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header .subtitle {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .content {
+            padding: 40px;
+        }
+
+        .difficulty-selector {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .diff-group {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+        }
+
+        .diff-group-label {
+            font-weight: bold;
+            margin-right: 5px;
+        }
+
+        .diff-btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: bold;
+            transition: all 0.3s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .diff-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+
+        .diff-btn.active {
+            transform: scale(1.05);
+            box-shadow: 0 6px 15px rgba(0,0,0,0.3);
+        }
+
+        .diff-Easy { background: #4CAF50; color: white; }
+        .diff-Normal { background: #2196F3; color: white; }
+        .diff-Hard { background: #FF9800; color: white; }
+        .diff-Expert { background: #F44336; color: white; }
+        .diff-ExpertPlus { background: #9C27B0; color: white; }
+
+        .controls {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .controls input, .controls select {
+            padding: 10px 15px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 1em;
+        }
+
+        .controls button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #667eea;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .controls button:hover {
+            background: #764ba2;
+            transform: translateY(-2px);
+        }
+
+        .chart-section {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .table-container {
+            max-height: 800px;
+            overflow: auto;
+            margin-top: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+        }
+
+        th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: bold;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.3s;
+        }
+
+        th:hover {
+            background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+        }
+
+        th.sortable {
+            padding-right: 30px;
+        }
+
+        th.sortable::after {
+            content: '⇅';
+            margin-left: 10px;
+            opacity: 0.5;
+        }
+
+        th.sorted-asc::after {
+            content: '▲';
+            opacity: 1;
+        }
+
+        th.sorted-desc::after {
+            content: '▼';
+            opacity: 1;
+        }
+
+        td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+        }
+
+        tr:hover {
+            background: #f8f9fa;
+        }
+
+        .badge {
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.85em;
+            font-weight: bold;
+        }
+
+        .badge-red { background: #ffcdd2; color: #c62828; }
+        .badge-blue { background: #bbdefb; color: #1565c0; }
+        .badge-forehand { background: #c8e6c9; color: #2e7d32; }
+        .badge-backhand { background: #fff9c4; color: #f57f17; }
+        .badge-reset { background: #ffccbc; color: #bf360c; }
+
+        h2 {
+            color: #333;
+            margin: 30px 0 20px 0;
+            padding-bottom: 10px;
+            border-bottom: 3px solid #667eea;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Swings</h1>
+            <div class="subtitle">{{SONG}} • {{BPM}} BPM</div>
+            <div id="summary" style="margin-top: 10px;"></div>
+        </div>
+
+        <div class="content">
+            <div class="difficulty-selector" id="difficulties"></div>
+
+            <div class="controls">
+                <input type="text" id="beat" placeholder="Search by beat">
+                <select id="hand"><option value="">All hands</option><option>Red</option><option>Blue</option></select>
+                <select id="parity"><option value="">All parities</option><option>Forehand</option><option>Backhand</option></select>
+                <select id="pattern"></select>
+                <label><input type="checkbox" id="resets"> Resets only</label>
+                <label><input type="checkbox" id="bombs"> Bomb avoidances only</label>
+                <button id="clear">Clear filters</button>
+            </div>
+
+            <div class="chart-section">
+                <h2>Difficulty distribution</h2>
+                <canvas id="chart"></canvas>
+            </div>
+
+            <h2>Swings</h2>
+            <div class="table-container">
+                <table>
+                    <thead><tr id="columns"></tr></thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // [{ Characteristic, Difficulty, Pass, Tech, Swings }]
+        const difficulties = {{DATA}};
+
+        const badge = (text, style = text.toLowerCase()) => `<span class="badge badge-${style}">${text}</span>`;
+        // [title, sorting value, displayed value, tooltip]
+        const columns = [
+            ['Beat', s => s.Beat],
+            ['Hand', s => s.Hand, s => badge(s.Hand)],
+            ['Position', s => s.Position],
+            ['Entry', s => s.Entry],
+            ['Exit', s => s.Exit],
+            ['Angle', s => s.Angle, s => `${s.Angle}° ${s.Direction}`],
+            ['Parity', s => s.Parity, s => badge(s.Parity)],
+            ['Pattern', s => s.Pattern],
+            ['Flags', s => s.Flags, s => s.Flags ? badge(s.Flags, 'reset') : ''],
+            ['Frequency', s => s.Frequency, null, 'Swings per second, doubled for resets'],
+            ['Distance', s => s.DistanceFactor, null, 'Factor for the distance from the previous swing'],
+            ['Speed', s => s.Speed, null, 'Frequency x distance x speed modifier'],
+            ['Angle strain', s => s.AngleStrain],
+            ['Repositioning', s => s.Repositioning],
+            ['Rotation', s => s.Rotation],
+            ['Stress', s => s.Stress, null, 'Weighted strain, repositioning and rotation x distance'],
+            ['Low speed', s => s.LowSpeedFactor, null, 'Factor that lowers slow swings'],
+            ['Stress factor', s => s.StressFactor],
+            ['Buffs', s => s.Buffs, null, 'NJS, walls and hands'],
+            ['Difficulty', s => s.Difficulty, s => `<strong>${s.Difficulty}</strong>`, 'Speed x low speed x stress factor x buffs'],
+            ['Tech', s => s.Tech, s => `<strong>${s.Tech}</strong>`, 'From the angle strain and rotation'],
+        ];
+
+        const element = id => document.getElementById(id);
+        let swings = [];
+        let sort = { column: 0, ascending: true };
+        let chart = null;
+
+        function showDifficulty(index) {
+            const difficulty = difficulties[index];
+            swings = difficulty.Swings;
+            element('summary').textContent = `${difficulty.Characteristic} ${difficulty.Difficulty} • pass ${difficulty.Pass} • tech ${difficulty.Tech} • ${swings.length} swings`;
+            document.querySelectorAll('.diff-btn').forEach((button, i) => button.classList.toggle('active', i === index));
+            element('pattern').innerHTML = '<option value="">All patterns</option><option value="multi">Several notes</option>'
+                + [...new Set(swings.map(s => s.Pattern))].sort().map(pattern => `<option>${pattern}</option>`).join('');
+            drawChart();
+            render();
+        }
+
+        function render() {
+            const beat = element('beat').value, hand = element('hand').value, parity = element('parity').value, pattern = element('pattern').value;
+            const value = columns[sort.column][1];
+            const shown = swings
+                .filter(s => String(s.Beat).includes(beat))
+                .filter(s => !hand || s.Hand === hand)
+                .filter(s => !parity || s.Parity === parity)
+                .filter(s => !pattern || (pattern === 'multi' ? s.Pattern !== 'Single' : s.Pattern === pattern))
+                .filter(s => !element('resets').checked || s.Flags.includes('Reset'))
+                .filter(s => !element('bombs').checked || s.Flags.includes('Bomb'))
+                .sort((a, b) => (value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0) * (sort.ascending ? 1 : -1));
+
+            element('columns').innerHTML = columns.map(([title, , , tooltip], i) => {
+                const direction = i === sort.column ? (sort.ascending ? 'sorted-asc' : 'sorted-desc') : '';
+                return `<th class="sortable ${direction}" onclick="sortBy(${i})" title="${tooltip ?? ''}">${title}</th>`;
+            }).join('');
+            element('rows').innerHTML = shown.map(s => `<tr>${columns.map(([, value, show]) => `<td>${(show ?? value)(s)}</td>`).join('')}</tr>`).join('');
+        }
+
+        function sortBy(column) {
+            sort = { column, ascending: sort.column === column ? !sort.ascending : true };
+            render();
+        }
+
+        function drawChart() {
+            const buckets = 20;
+            const size = Math.max(...swings.map(s => s.Difficulty)) / buckets;
+            const counts = new Array(buckets).fill(0);
+            swings.forEach(s => counts[Math.min(Math.floor(s.Difficulty / size), buckets - 1)]++);
+
+            chart?.destroy();
+            chart = new Chart(element('chart'), {
+                type: 'line',
+                data: {
+                    labels: counts.map((_, i) => (i * size).toFixed(1)),
+                    datasets: [{ label: 'Swings', data: counts, borderColor: '#667eea', backgroundColor: '#667eea33', fill: true, tension: 0.4 }]
+                },
+                options: { aspectRatio: 4, scales: { x: { title: { display: true, text: 'Difficulty' } }, y: { beginAtZero: true } } }
+            });
+        }
+
+        element('difficulties').innerHTML = difficulties.map((d, i) =>
+            `<button class="diff-btn diff-${d.Difficulty}" onclick="showDifficulty(${i})">${d.Characteristic} ${d.Difficulty}</button>`).join('');
+        ['beat', 'hand', 'parity', 'pattern', 'resets', 'bombs'].forEach(id => element(id).addEventListener('input', render));
+        element('clear').onclick = () => {
+            ['beat', 'hand', 'parity', 'pattern'].forEach(id => element(id).value = '');
+            ['resets', 'bombs'].forEach(id => element(id).checked = false);
+            render();
+        };
+        showDifficulty(0);
+    </script>
+</body>
+</html>

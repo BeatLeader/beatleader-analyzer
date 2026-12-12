@@ -1,271 +1,154 @@
-﻿using Analyzer.BeatmapScanner.Data;
+using Analyzer.BeatmapScanner.Data;
+using beatleader_analyzer.BeatmapScanner.Data;
+using beatleader_analyzer.BeatmapScanner.Helper;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using static beatleader_analyzer.BeatmapScanner.Helper.EntryExit;
 using static beatleader_analyzer.BeatmapScanner.Helper.Common;
-using static beatleader_analyzer.BeatmapScanner.Helper.AngleStrain;
-using beatleader_analyzer.BeatmapScanner.Data;
-using beatleader_analyzer.BeatmapScanner.Helper;
 
-namespace Analyzer.BeatmapScanner.Algorithm
+namespace Analyzer.BeatmapScanner.Algorithm;
+
+/// <summary>Turns the notes of a hand into swings, with their direction, positions and movement.</summary>
+internal static class SwingCreation
 {
-    /// <summary>
-    /// Converts analyzed cubes into swing data with entry/exit positions.
-    /// Multi-note hits are combined into single swings.
-    /// </summary>
-    internal class SwingCreation
+    private const double SameTimeFrequency = 64;
+    private const double AngleStrainScale = 4;
+    private const double LinearTolerance = 22.5;
+
+    /// <summary><paramref name="cubes"/>: preprocessed and with their parity, in time order</summary>
+    public static List<SwingData> Create(List<Cube> cubes, bool isRightHand, Modifiers modifiers)
     {
-        public static List<SwingData> Process(List<Cube> cubes, bool isRightHand, Modifiers modifiers)
+        var swings = GroupBySwing(cubes).Select(notes => new SwingData(notes)).ToList();
+        if (swings.Count == 0) return swings;
+
+        foreach (var swing in swings) SwingPath.SetFromNotes(swing, modifiers.StrictAngles);
+        OrderNotes(swings, isRightHand);
+        SetFrequencies(swings);
+        SetDirections(swings, modifiers);
+
+        for (int i = 0; i < swings.Count; i++)
         {
-            if (cubes.Count == 0)
-            {
-                return new List<SwingData>();
-            }
-
-            var groups = new List<List<Cube>>();
-            List<Cube> current = null;
-            
-            for (int idx = 0; idx < cubes.Count; idx++)
-            {
-                var obj = cubes[idx];
-                
-                if (obj.Head)
-                {
-                    if (current != null)
-                    {
-                        groups.Add(current);
-                    }
-                    current = [obj];
-                }
-                else
-                {
-                    if (current == null)
-                    {
-                        // First cube doesn't have Head=true, treat it as a single-note group
-                        current = [obj];
-                        groups.Add(current);
-                        current = null;
-                    }
-                    else
-                    {
-                        current.Add(obj);
-                    }
-                }
-                
-                // Check if this cube closes the group (Tail marker)
-                if (obj.Tail && current != null)
-                {
-                    groups.Add(current);
-                    current = null;
-                }
-            }
-            
-            // Don't forget the last group if it wasn't closed
-            if (current != null)
-            {
-                groups.Add(current);
-            }
-
-            if (groups.Count == 0)
-            {
-                return new List<SwingData>();
-            }
-            
-            // One swing per group, each with its own entry/exit; multi-note swings get their multi-note exit.
-            var swingData = new List<SwingData>(groups.Count);
-            foreach (var group in groups)
-            {
-                var swing = new SwingData(group);
-                // Also handles a single note with a chain (exit at the chain's tail)
-                CalcEntryExit(swing);
-                if (group.Count > 1)
-                {
-                    CalcMultiNoteExit(swing, modifiers.strictAngles);
-                }
-                swingData.Add(swing);
-            }
-
-            // Second pass: dot-only multi-note swings take their direction from geometry, notes are reordered along it
-            VerifyMultiNotes(swingData, modifiers.strictAngles);
-
-            // Calculate swing frequency
-            SwingData previousSwing = null;
-            foreach (SwingData swing in swingData)
-            {
-                if (previousSwing != null)
-                {
-                    float deltaTime = swing.Cubes[0].Seconds - previousSwing.Cubes[0].Seconds;
-                    if (deltaTime != 0)
-                    {
-                        swing.SwingFrequency = 1 / deltaTime;
-                        // A reset adds a motion in the same time
-                        if (swing.ParityErrors) swing.SwingFrequency *= 2;
-                    }
-                    else // Same time as the previous swing: fixed high frequency
-                    {
-                        swing.SwingFrequency = 64;
-                    }
-                }
-
-                previousSwing = swing;
-            }
-
-            // Bend each swing towards the path from the previous one (within angle tolerance), updating entry/exit.
-            // Bomb avoidance swings have their own direction logic; single dots are handled below.
-            for (int i = 1; i < swingData.Count; i++)
-            {
-                if (swingData[i].Cubes[0].BombAvoidance || DotDirections.IsSingleDot(swingData[i]))
-                {
-                    continue;
-                }
-
-                NormalizeAngle(swingData[i - 1], swingData[i], modifiers);
-            }
-
-            // Single dots take the direction top players cut them at
-            foreach (var swing in swingData)
-            {
-                if (DotDirections.IsSingleDot(swing)) DotDirections.Apply(swing);
-            }
-
-            // The parity model's directions, when it gave them (top players' cut directions; ModelDirections)
-            foreach (var swing in swingData) ModelDirections.Apply(swing, modifiers.strictAngles);
-
-            // Back and forth jumps between two positions are swung straight along their line
-            SustainedJumps.Apply(swingData, modifiers.strictAngles);
-
-            // Hit distance: straight-line distance between consecutive entry positions
-            previousSwing = null;
-            foreach (SwingData swing in swingData)
-            {
-                if (previousSwing != null)
-                {
-                    double dx = swing.EntryPosition.x - previousSwing.EntryPosition.x;
-                    double dy = swing.EntryPosition.y - previousSwing.EntryPosition.y;
-                    swing.HitDistance = Math.Sqrt(dx * dx + dy * dy);
-                }
-
-                previousSwing = swing;
-            }
-
-            swingData[0].AngleStrain = SwingAngleStrainCalc(swingData[0], null, isRightHand) * 4;
-            bool isLinear = true;
-
-            for (int i = 1; i < swingData.Count; i++)
-            {
-                swingData[i].AngleStrain = SwingAngleStrainCalc(swingData[i], swingData[i - 1], isRightHand) * 4;
-
-                // Linear: the swing reverses the previous direction and the notes move along it.
-                // IsLinear is only set when the previous swing was linear too.
-                double target = ReverseCutDirection(swingData[i - 1].Direction);
-                bool directionMatches = IsSameDir(target, swingData[i].Direction, 22.5);
-                var prevPos = swingData[i - 1].Cubes[^1];
-                var currPos = swingData[i].Cubes[0];
-                double dx = currPos.X - prevPos.X;
-                double dy = currPos.Y - prevPos.Y;
-                double geometricAngle = Mod(Math.Atan2(dy, dx) * 180.0 / Math.PI, 360);
-                bool movementMatchesDirection = IsSameDir(target, geometricAngle, 22.5);
-                if (directionMatches && (movementMatchesDirection || (dx == 0 && dy == 0))) // We can't deduce anything from same position
-                {
-                    if (isLinear)
-                    {
-                        swingData[i].IsLinear = true;
-                    }
-                    isLinear = true;
-                }
-                else isLinear = false;
-            }
-
-            return swingData;
+            var previous = i > 0 ? swings[i - 1] : null;
+            swings[i].AngleStrain = AngleStrain.Of(swings[i], previous, isRightHand) * AngleStrainScale;
+            if (i > 0) swings[i].HitDistance = Distance(previous.EntryPosition, swings[i].EntryPosition);
         }
+        FlagLinearSwings(swings);
+        SwingMovement.Calculate(swings);
+        return swings;
+    }
 
-        public static void VerifyMultiNotes(List<SwingData> swingData, bool strictAngles)
+    // A swing starts at its Head and ends at its Tail or before the next Head
+    private static List<List<Cube>> GroupBySwing(List<Cube> cubes)
+    {
+        var groups = new List<List<Cube>>();
+        bool isOpen = false;
+        foreach (var cube in cubes)
         {
-            for (int i = 0; i < swingData.Count; i++)
-            {
-                var swing = swingData[i];
-                if (swing.Cubes.Count <= 1)
-                {
-                    continue;
-                }
-
-                if(swing.Cubes.All(x => x.CutDirection == 8))
-                {
-                    // Dot-only swing: direction is the head -> tail line or its reverse, whichever strains less
-                    var entry = swing.Cubes[0];
-                    var exit = swing.Cubes[^1];
-                    var deltaX = exit.X - entry.X;
-                    var deltaY = exit.Y - entry.Y;
-
-                    var geometricAngle = Math.Atan2(deltaY, deltaX) * (180.0 / Math.PI);
-                    if (geometricAngle < 0) geometricAngle += 360.0;
-
-                    var reverseGeometricAngle = (geometricAngle + 180.0) % 360.0;
-
-                    bool isRightHand = entry.Type == 1; // 0 = red/left, 1 = blue/right
-                    bool currentParity = swing.Forehand;
-
-                    SwingData previousSwing = i > 0 ? swingData[i - 1] : null;
-
-                    var tempSwingGeometric = new SwingData(swing.Cubes, geometricAngle, currentParity);
-                    double strainGeometric = SwingAngleStrainCalc(tempSwingGeometric, previousSwing, isRightHand);
-
-                    var tempSwingReverse = new SwingData(swing.Cubes, reverseGeometricAngle, currentParity);
-                    double strainReverse= SwingAngleStrainCalc(tempSwingReverse, previousSwing, isRightHand);
-
-                    double minStrain = Math.Min(strainGeometric, strainReverse);
-
-                    double selectedAngle;
-
-                    if (minStrain == strainGeometric) selectedAngle = geometricAngle;
-                    else selectedAngle = reverseGeometricAngle;
-
-                    // Within 45 degrees of the previous swing's direction: flip it (swings alternate)
-                    if (i > 0)
-                    {
-                        double previousAngle = swingData[i - 1].Direction;
-                        double angleDiffToPrevious = Math.Abs(selectedAngle - previousAngle);
-                        if (angleDiffToPrevious > 180)
-                        {
-                            angleDiffToPrevious = 360 - angleDiffToPrevious;
-                        }
-                        
-                        const double SIMILARITY_THRESHOLD = 45.0;
-                        if (angleDiffToPrevious < SIMILARITY_THRESHOLD)
-                        {
-                            selectedAngle = selectedAngle == geometricAngle ? reverseGeometricAngle : geometricAngle;
-                        }
-                    }
-                    
-                    swing.Direction = selectedAngle;
-                    swing.Cubes.ForEach(n => n.Direction = swing.Direction);
-                }
-
-                // Reorder notes by their projection along the swing direction
-                double directionRadians = swing.Direction * Math.PI / 180.0;
-                double dirX = Math.Cos(directionRadians);
-                double dirY = Math.Sin(directionRadians);
-
-                var notesWithProjection = swing.Cubes.Select(note => new
-                {
-                    Note = note,
-                    Projection = note.X * dirX + note.Y * dirY
-                }).OrderBy(x => x.Projection).ToList();
-
-                swing.Cubes.Clear();
-                swing.Cubes.AddRange(notesWithProjection.Select(x => x.Note));
-
-                // Update Head and Tail markers
-                for (int j = 0; j < swing.Cubes.Count; j++)
-                {
-                    swing.Cubes[j].Head = j == 0;
-                    swing.Cubes[j].Tail = j == swing.Cubes.Count - 1;
-                }
-
-                // Keep SwingData.BpmTime in sync with the (possibly reordered) head cube
-                swing.BpmTime = swing.Cubes[0].BpmTime;
-            }
+            if (cube.Head || !isOpen) groups.Add([cube]);
+            else groups[^1].Add(cube);
+            isOpen = (cube.Head || isOpen) && !cube.Tail;
         }
+        return groups;
+    }
+
+    // Orders the notes of each swing along its direction
+    private static void OrderNotes(List<SwingData> swings, bool isRightHand)
+    {
+        for (int i = 0; i < swings.Count; i++)
+        {
+            var swing = swings[i];
+            if (swing.Cubes.Count == 1) continue;
+
+            if (swing.Cubes.All(c => c.IsDot))
+            {
+                swing.Direction = DirectionOfDots(swing, i > 0 ? swings[i - 1] : null, isRightHand);
+                foreach (var cube in swing.Cubes) cube.Direction = swing.Direction;
+            }
+
+            double radians = swing.Direction * Math.PI / 180.0;
+            double cos = Math.Cos(radians), sin = Math.Sin(radians);
+            swing.Cubes = swing.Cubes.OrderBy(c => c.X * cos + c.Y * sin).ToList();
+            foreach (var cube in swing.Cubes)
+            {
+                cube.Head = cube == swing.Cubes[0];
+                cube.Tail = cube == swing.Cubes[^1];
+            }
+            swing.BpmTime = swing.Cubes[0].BpmTime;
+        }
+    }
+
+    // Dots only: the line from the first to the last, in the way that strains less, unless it's the previous swing's direction
+    private static double DirectionOfDots(SwingData swing, SwingData previous, bool isRightHand)
+    {
+        Cube first = swing.Cubes[0], last = swing.Cubes[^1];
+        double angle = Math.Atan2(last.Y - first.Y, last.X - first.X) * (180.0 / Math.PI);
+        if (angle < 0) angle += 360.0;
+        double reverse = (angle + 180.0) % 360.0;
+
+        bool angleStrainsLess = AngleStrain.Of(swing, angle, previous, isRightHand) <= AngleStrain.Of(swing, reverse, previous, isRightHand);
+        var (best, other) = angleStrainsLess ? (angle, reverse) : (reverse, angle);
+        return previous != null && IsSameDir(best, previous.Direction, 45) ? other : best;
+    }
+
+    private static void SetFrequencies(List<SwingData> swings)
+    {
+        for (int i = 1; i < swings.Count; i++)
+        {
+            float gap = swings[i].Cubes[0].Seconds - swings[i - 1].Cubes[0].Seconds;
+            if (gap == 0)
+            {
+                swings[i].SwingFrequency = SameTimeFrequency;
+                continue;
+            }
+            swings[i].SwingFrequency = 1 / gap;
+            // A reset adds a motion in the same time
+            if (swings[i].ParityErrors) swings[i].SwingFrequency *= 2;
+        }
+    }
+
+    private static void SetDirections(List<SwingData> swings, Modifiers modifiers)
+    {
+        for (int i = 1; i < swings.Count; i++)
+        {
+            // Swings after bombs already have a direction that avoids them
+            if (swings[i].Cubes[0].BombAvoidance || DotDirections.IsSingleDot(swings[i])) continue;
+            SwingPath.BendTowardsPath(swings[i], swings[i - 1], modifiers);
+        }
+        foreach (var swing in swings)
+        {
+            if (DotDirections.IsSingleDot(swing)) DotDirections.Apply(swing);
+            ModelDirections.Apply(swing, modifiers.StrictAngles);
+        }
+        SustainedJumps.Apply(swings, modifiers.StrictAngles);
+    }
+
+    // Linear: the swing goes back the way the previous one came from, along the line between their notes. The first swing of
+    // a linear run isn't flagged.
+    private static void FlagLinearSwings(List<SwingData> swings)
+    {
+        bool wasLinear = true;
+        for (int i = 1; i < swings.Count; i++)
+        {
+            bool isLinear = IsLinear(swings[i - 1], swings[i]);
+            swings[i].IsLinear = isLinear && wasLinear;
+            wasLinear = isLinear;
+        }
+    }
+
+    private static bool IsLinear(SwingData previous, SwingData swing)
+    {
+        double wayBack = Reverse(previous.Direction);
+        if (!IsSameDir(wayBack, swing.Direction, LinearTolerance)) return false;
+
+        double deltaX = swing.Cubes[0].X - previous.Cubes[^1].X;
+        double deltaY = swing.Cubes[0].Y - previous.Cubes[^1].Y;
+        if (deltaX == 0 && deltaY == 0) return true;
+        return IsSameDir(wayBack, Mod(Math.Atan2(deltaY, deltaX) * 180.0 / Math.PI, 360), LinearTolerance);
+    }
+
+    private static double Distance((double x, double y) a, (double x, double y) b)
+    {
+        double deltaX = b.x - a.x, deltaY = b.y - a.y;
+        return Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
     }
 }

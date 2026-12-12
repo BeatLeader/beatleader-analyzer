@@ -1,270 +1,158 @@
 using Parser.Map.Difficulty.V3.Grid;
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace beatleader_analyzer.BeatmapScanner.Helper
+namespace beatleader_analyzer.BeatmapScanner.Helper;
+
+/// <summary>The dodges and crouches that a map's walls ask for (walls that make one action are merged).</summary>
+internal record WallActions(List<Wall> Dodges, List<Wall> Crouches)
 {
-    internal class WallClassifier
+    /// <summary>Seconds spent dodging, with the time to come back</summary>
+    public float DodgeDuration => Dodges.Aggregate(0f, (sum, wall) => sum + (wall.DurationInSeconds + WallClassifier.DodgeRecovery));
+    public float CrouchDuration => Crouches.Aggregate(0f, (sum, wall) => sum + (wall.DurationInSeconds + WallClassifier.CrouchRecovery));
+}
+
+/// <summary>
+/// Follows the player through the walls: only those on the two center lanes make them move. They dodge to the side when one
+/// lane is blocked, and crouch under overhead walls that cover both.
+/// </summary>
+internal class WallClassifier
+{
+    // Time to stand back in the middle after a wall
+    public const float DodgeRecovery = 0.1f;
+    public const float CrouchRecovery = 0.5f;
+    // Walls closer than this are one action
+    private const double MergeGap = 0.5;
+
+    private enum Side { Left, Middle, Right, Out }
+
+    private class Lane
     {
-        private const float RESET_TO_NEUTRAL_DODGE = 0.1f;
-        private const float RESET_TO_NEUTRAL_CROUCH = 0.5f;
+        public bool IsBlocked;
+        /// <summary>Wall that blocks it, null after it's gone</summary>
+        public Wall Wall;
+    }
 
-        public static (List<Wall> dodgeWallsAll, List<Wall> crouchWallsAll, int dodgeWallsCount, int crouchWallsCount, float dodgeDuration, float crouchDuration) ClassifyWalls(List<Wall> walls)
+    private readonly List<Wall> dodges = [];
+    private readonly List<Wall> crouches = [];
+    private readonly Lane leftLane = new(), rightLane = new();
+    private Side side = Side.Middle;
+    private bool isCrouching;
+
+    public static WallActions Classify(List<Wall> walls)
+    {
+        var classifier = new WallClassifier();
+        foreach (var wall in (walls ?? []).OrderBy(w => w.Seconds).ThenBy(w => w.y)) classifier.Add(wall);
+        return new WallActions(classifier.dodges, classifier.crouches);
+    }
+
+    private void Add(Wall wall)
+    {
+        bool coversLeft = wall.x <= 1 && wall.x + wall.Width > 1;
+        bool coversRight = wall.x <= 2 && wall.x + wall.Width > 2;
+        LeaveOldWalls(wall.Seconds, coversLeft, coversRight);
+        if (!coversLeft && !coversRight) return;
+
+        bool isOverhead = wall.y == 2 && wall.Height > 0;
+        bool coversBoth = (coversLeft || leftLane.IsBlocked) && (coversRight || rightLane.IsBlocked);
+        Wall action;
+        if (isOverhead && coversBoth)
         {
-            var dodgeWallsList = new List<Wall>();
-            var crouchWallsList = new List<Wall>();
-
-            if (walls == null || walls.Count == 0)
-            {
-                return (dodgeWallsList, crouchWallsList, 0, 0, 0, 0);
-            }
-
-            // Sort walls by time, then prioritize non-crouch walls
-            var wallsByTime = walls.OrderBy(w => w.Seconds).ThenBy(x => x.y).ToList();
-
-            Wall lastDodgeWall = null;
-            Wall lastCrouchWall = null;
-
-            bool isX1Blocked = false;
-            Wall x1Wall = null;
-            bool isX2Blocked = false;
-            Wall x2Wall = null;
-            int xPosition = 0; // -1 left, 0 neutral, 1 right, 2 both center lanes blocked
-            int yPosition = 1; // 0 crouch, 1 standing
-
-            foreach (var wall in wallsByTime)
-            {
-                // Classify wall based on what it blocks
-                bool coverX1 = wall.x <= 1 && wall.x + wall.Width > 1;
-                bool coverX2 = wall.x <= 2 && wall.x + wall.Width > 2;
-
-                float X1ExtraDuration = RESET_TO_NEUTRAL_DODGE;
-                float X2ExtraDuration = RESET_TO_NEUTRAL_DODGE;
-
-                if (yPosition == 0) X1ExtraDuration = RESET_TO_NEUTRAL_CROUCH;
-                if (yPosition == 0) X2ExtraDuration = RESET_TO_NEUTRAL_CROUCH;
-
-                if (x1Wall != null && wall.Seconds > x1Wall.Seconds + x1Wall.DurationInSeconds + X1ExtraDuration)
-                {
-                    if (xPosition == 1) xPosition = 0;
-                    if (X1ExtraDuration == RESET_TO_NEUTRAL_CROUCH) yPosition = 1;
-                }
-
-                if (x2Wall != null && wall.Seconds > x2Wall.Seconds + x2Wall.DurationInSeconds + X2ExtraDuration)
-                {
-                    if (xPosition == -1) xPosition = 0;
-                    if (X2ExtraDuration == RESET_TO_NEUTRAL_CROUCH) yPosition = 1;
-                }
-
-                // Clear blocked wall
-                if (x1Wall != null && !coverX1 && isX1Blocked && wall.Seconds > x1Wall.Seconds + x1Wall.DurationInSeconds + X1ExtraDuration)
-                {
-                    isX1Blocked = false;
-                    x1Wall = null;
-                }
-
-                if (x2Wall != null && !coverX2 && isX2Blocked && wall.Seconds > x2Wall.Seconds + x2Wall.DurationInSeconds + X2ExtraDuration)
-                {
-                    isX2Blocked = false;
-                    x2Wall = null;
-                }
-
-                if (!isX1Blocked && !isX2Blocked)
-                {
-                    xPosition = 0;
-                }
-
-                if (!coverX1 && !coverX2)
-                {
-                    // Wall doesn't affect center lanes, skip
-                    continue;
-                }
-
-                // Check if this is an overhead wall (crouch wall)
-                bool isOverhead = wall.y + wall.Height > 2 && wall.y == 2;
-
-                // Check if this blocks at standing height (dodge wall)
-                bool blocksStanding = wall.Height + wall.y >= 3 && wall.y <= 0;
-
-                // The player will only crouch if both side are covered
-                if (isOverhead && !blocksStanding && ((coverX1 && isX2Blocked) || (isX1Blocked && coverX2) || (coverX1 && coverX2)))
-                {
-                    if (lastDodgeWall != null && lastDodgeWall.y == 2 &&
-                        wall.Seconds - (lastDodgeWall.Seconds + lastDodgeWall.DurationInSeconds) < 0.5)
-                    {
-                        // Previous overhead dodge wall becomes a crouch, extended to cover this wall
-                        float wallEnd = wall.Seconds + wall.DurationInSeconds;
-                        float newDuration = lastDodgeWall.DurationInSeconds;
-                        if (wallEnd > lastDodgeWall.Seconds + lastDodgeWall.DurationInSeconds)
-                        {
-                            newDuration = wallEnd - lastDodgeWall.Seconds;
-                        }
-
-                        var oldDodgeWall = lastDodgeWall;
-
-                        // Create a new wall object with the extended duration
-                        var mergedWall = new Wall
-                        {
-                            Beats = lastDodgeWall.Beats,
-                            Seconds = lastDodgeWall.Seconds,
-                            BpmTime = lastDodgeWall.BpmTime,
-                            DurationInSeconds = newDuration,
-                            x = lastDodgeWall.x,
-                            y = lastDodgeWall.y,
-                            Width = lastDodgeWall.Width,
-                            Height = lastDodgeWall.Height
-                        };
-
-                        // Move the merged wall from the dodge list to the crouch list
-                        crouchWallsList.Add(mergedWall);
-                        lastCrouchWall = mergedWall;
-                        dodgeWallsList.Remove(lastDodgeWall);
-                        lastDodgeWall = dodgeWallsList.LastOrDefault();
-
-                        // Update lane trackers that pointed at the replaced wall
-                        if (x1Wall == oldDodgeWall) x1Wall = mergedWall;
-                        if (x2Wall == oldDodgeWall) x2Wall = mergedWall;
-                    }
-                    else if (lastCrouchWall != null && wall.Seconds - (lastCrouchWall.Seconds + lastCrouchWall.DurationInSeconds) < RESET_TO_NEUTRAL_CROUCH)
-                    {
-                        // Extend previous crouch by creating a new wall with extended duration
-                        float wallEnd = wall.Seconds + wall.DurationInSeconds;
-                        float newDuration = lastCrouchWall.DurationInSeconds;
-                        if (wallEnd > lastCrouchWall.Seconds + lastCrouchWall.DurationInSeconds)
-                        {
-                            newDuration = wallEnd - lastCrouchWall.Seconds;
-                        }
-
-                        var oldCrouchWall = lastCrouchWall;
-
-                        // Create a new wall object with the extended duration
-                        var mergedWall = new Wall
-                        {
-                            Beats = lastCrouchWall.Beats,
-                            Seconds = lastCrouchWall.Seconds,
-                            BpmTime = lastCrouchWall.BpmTime,
-                            DurationInSeconds = newDuration,
-                            x = lastCrouchWall.x,
-                            y = lastCrouchWall.y,
-                            Width = lastCrouchWall.Width,
-                            Height = lastCrouchWall.Height
-                        };
-                        
-                        // Replace the last crouch wall with the merged one
-                        crouchWallsList[crouchWallsList.Count - 1] = mergedWall;
-                        lastCrouchWall = mergedWall;
-
-                        // Update lane trackers that pointed at the replaced wall
-                        if (x1Wall == oldCrouchWall) x1Wall = mergedWall;
-                        if (x2Wall == oldCrouchWall) x2Wall = mergedWall;
-                    }
-                    else
-                    {
-                        // New crouch action
-                        crouchWallsList.Add(wall);
-                        lastCrouchWall = wall;
-                        yPosition = 0;
-                    }
-
-                    if (coverX1)
-                    {
-                        isX1Blocked = true;
-                        x1Wall = lastCrouchWall;
-                    }
-                    if (coverX2)
-                    {
-                        isX2Blocked = true;
-                        x2Wall = lastCrouchWall;
-                    }
-                }
-                else // Potential dodge action
-                {
-                    // Extend dodge, otherwise create new dodge
-                    if (lastDodgeWall != null && wall.Seconds - (lastDodgeWall.Seconds + lastDodgeWall.DurationInSeconds) < 0.5
-                        && ((coverX1 && (xPosition == 1 || xPosition == 2)) || (coverX2 && (xPosition == -1 || xPosition == 2))))
-                    {
-                        // Extend previous dodge by creating a new wall with extended duration
-                        float wallEnd = wall.Seconds + wall.DurationInSeconds;
-                        float newDuration = lastDodgeWall.DurationInSeconds;
-                        if (wallEnd > lastDodgeWall.Seconds + lastDodgeWall.DurationInSeconds)
-                        {
-                            newDuration = wallEnd - lastDodgeWall.Seconds;
-                        }
-
-                        var oldDodgeWall = lastDodgeWall;
-
-                        // Create a new wall object with the extended duration
-                        var mergedWall = new Wall
-                        {
-                            Beats = lastDodgeWall.Beats,
-                            Seconds = lastDodgeWall.Seconds,
-                            BpmTime = lastDodgeWall.BpmTime,
-                            DurationInSeconds = newDuration,
-                            x = lastDodgeWall.x,
-                            y = lastDodgeWall.y,
-                            Width = lastDodgeWall.Width,
-                            Height = lastDodgeWall.Height
-                        };
-                        
-                        // Replace the last dodge wall with the merged one
-                        dodgeWallsList[dodgeWallsList.Count - 1] = mergedWall;
-                        lastDodgeWall = mergedWall;
-
-                        // Update lane trackers that pointed at the replaced wall
-                        if (x1Wall == oldDodgeWall) x1Wall = mergedWall;
-                        if (x2Wall == oldDodgeWall) x2Wall = mergedWall;
-                    }
-                    else
-                    {
-                        if (xPosition == 0 || (xPosition == 1 && coverX2) || (xPosition == -1 && coverX1))
-                        {
-                            // New dodge action
-                            dodgeWallsList.Add(wall);
-                            lastDodgeWall = wall;
-
-                            if (coverX1)
-                            {
-                                xPosition = 1;
-                            }
-                            if (coverX2)
-                            {
-                                xPosition = -1;
-                            }
-                            if (coverX1 && coverX2)
-                            {
-                                xPosition = 2;
-                            }
-                        }
-                    }
-                    
-                    if (coverX1)
-                    {
-                        isX1Blocked = true;
-                        x1Wall = lastDodgeWall;
-                    }
-                    if (coverX2)
-                    {
-                        isX2Blocked = true;
-                        x2Wall = lastDodgeWall;
-                    }
-                }
-            }
-
-            float dodgeDuration = 0;
-            float crouchDuration = 0;
-
-            foreach (var wall in dodgeWallsList)
-            {
-                dodgeDuration += wall.DurationInSeconds + 0.1f;
-            }
-
-            foreach (var wall in crouchWallsList)
-            {
-                crouchDuration += wall.DurationInSeconds + 0.5f;
-            }
-
-            return (dodgeWallsList, crouchWallsList, dodgeWallsList.Count, crouchWallsList.Count, dodgeDuration, crouchDuration);
+            Crouch(wall);
+            action = crouches[^1];
         }
+        else
+        {
+            Dodge(wall, coversLeft, coversRight);
+            action = dodges.LastOrDefault();
+        }
+        if (coversLeft) Block(leftLane, action);
+        if (coversRight) Block(rightLane, action);
+    }
+
+    private void LeaveOldWalls(float time, bool coversLeft, bool coversRight)
+    {
+        bool wasCrouching = isCrouching;
+        bool IsOver(Lane lane) => lane.Wall != null && time > End(lane.Wall) + (wasCrouching ? CrouchRecovery : DodgeRecovery);
+
+        bool leftIsOver = IsOver(leftLane), rightIsOver = IsOver(rightLane);
+        if (leftIsOver && side == Side.Right) side = Side.Middle;
+        if (rightIsOver && side == Side.Left) side = Side.Middle;
+        if (leftIsOver || rightIsOver) isCrouching = false;
+
+        if (leftIsOver && !coversLeft) Clear(leftLane);
+        if (rightIsOver && !coversRight) Clear(rightLane);
+        if (!leftLane.IsBlocked && !rightLane.IsBlocked) side = Side.Middle;
+    }
+
+    private void Crouch(Wall wall)
+    {
+        var lastDodge = dodges.LastOrDefault();
+        var lastCrouch = crouches.LastOrDefault();
+        if (lastDodge != null && lastDodge.y == 2 && IsSoonAfter(lastDodge, wall))
+        {
+            // The dodge of an overhead wall was the start of the crouch
+            dodges.RemoveAt(dodges.Count - 1);
+            crouches.Add(Extend(lastDodge, wall));
+        }
+        else if (lastCrouch != null && IsSoonAfter(lastCrouch, wall))
+        {
+            crouches[^1] = Extend(lastCrouch, wall);
+        }
+        else
+        {
+            crouches.Add(wall);
+            isCrouching = true;
+        }
+    }
+
+    private void Dodge(Wall wall, bool coversLeft, bool coversRight)
+    {
+        var lastDodge = dodges.LastOrDefault();
+        bool isOnFreeSide = (coversLeft && side is Side.Right or Side.Out) || (coversRight && side is Side.Left or Side.Out);
+        if (lastDodge != null && isOnFreeSide && IsSoonAfter(lastDodge, wall))
+        {
+            dodges[^1] = Extend(lastDodge, wall);
+        }
+        else if (side == Side.Middle || (side == Side.Right && coversRight) || (side == Side.Left && coversLeft))
+        {
+            dodges.Add(wall);
+            side = coversLeft && coversRight ? Side.Out : coversLeft ? Side.Right : Side.Left;
+        }
+    }
+
+    private static float End(Wall wall) => wall.Seconds + wall.DurationInSeconds;
+
+    private static bool IsSoonAfter(Wall previous, Wall wall) => wall.Seconds - End(previous) < MergeGap;
+
+    // The first wall, lasting until the end of the second, in place of the first one on the lanes
+    private Wall Extend(Wall wall, Wall next)
+    {
+        var extended = new Wall
+        {
+            Beats = wall.Beats,
+            Seconds = wall.Seconds,
+            BpmTime = wall.BpmTime,
+            DurationInSeconds = End(next) > End(wall) ? End(next) - wall.Seconds : wall.DurationInSeconds,
+            x = wall.x,
+            y = wall.y,
+            Width = wall.Width,
+            Height = wall.Height,
+        };
+        if (leftLane.Wall == wall) leftLane.Wall = extended;
+        if (rightLane.Wall == wall) rightLane.Wall = extended;
+        return extended;
+    }
+
+    private static void Block(Lane lane, Wall wall)
+    {
+        lane.IsBlocked = true;
+        lane.Wall = wall;
+    }
+
+    private static void Clear(Lane lane)
+    {
+        lane.IsBlocked = false;
+        lane.Wall = null;
     }
 }

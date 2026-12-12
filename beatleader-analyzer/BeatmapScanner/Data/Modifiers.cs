@@ -1,22 +1,14 @@
-﻿namespace beatleader_analyzer.BeatmapScanner.Data
-{
-    internal class Modifiers
-    {
-        public float baseBPM { get; set; }
-        public float modifiedBPM { get; set; }
-        public float speedMult { get; set; }
-        public float njsMult { get; set; }
-        public bool strictAngles { get; set; }
-        // Format version of the difficulty file ("2.0.0", "3.3.0"...): an input of the external parity model (ParityModel)
-        public string MapVersion { get; set; } = "";
+namespace beatleader_analyzer.BeatmapScanner.Data;
 
-        public Modifiers(float bpm, float speedMult = 1, float njsMult = 1, bool strictAngles = false)
-        {
-            this.baseBPM = bpm;
-            this.modifiedBPM = bpm * speedMult;
-            this.speedMult = speedMult;
-            this.njsMult = njsMult;
-            this.strictAngles = strictAngles;
-        }
-    }
+/// <summary>What a difficulty is rated with, besides its notes.</summary>
+internal class Modifiers
+{
+    public float BaseBpm { get; set; }
+    /// <summary>Speed multiplier (BPM and NJS)</summary>
+    public float Speed { get; set; } = 1;
+    /// <summary>Extra NJS multiplier</summary>
+    public float Njs { get; set; } = 1;
+    public bool StrictAngles { get; set; }
+    /// <summary>Format version of the difficulty file ("2.0.0", "3.3.0"...)</summary>
+    public string MapVersion { get; set; } = "";
 }

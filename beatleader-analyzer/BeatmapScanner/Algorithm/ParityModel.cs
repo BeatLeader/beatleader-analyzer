@@ -2,34 +2,30 @@ using Analyzer.BeatmapScanner.Data;
 using Parser.Map.Difficulty.V3.Grid;
 using System.Collections.Generic;
 
-namespace Analyzer.BeatmapScanner.Algorithm
+namespace Analyzer.BeatmapScanner.Algorithm;
+
+/// <summary>
+/// Predicts the parity of both hands together. It sets Forehand, ParityErrors and ModelDirection on every cube, and can
+/// merge swings by changing their Head, Tail and Pattern.
+/// </summary>
+public interface IParityModel
 {
-    /// <summary>
-    /// The parity model (Parity/MlParityModel.cs, trained on top players' replays). When ParityModel.Current is set (the
-    /// default), AnalyzeMap preprocesses both hands first (the model reads both), then calls Predict, which sets Forehand
-    /// and ParityErrors on every cube like ParityPredictor.Predict (and may merge swings by changing the Head / Pattern /
-    /// Tail flags, and give the swings' directions), then creates the swings. Null: ParityPredictor.
-    /// </summary>
-    public interface IParityModel
-    {
-        void Predict(ParityModelInput input);
-    }
+    void Predict(ParityModelInput input);
+}
 
-    /// <summary>What the parity model gets: both hands' cubes after PreprocessNotes (empty for a hand of 2 notes or
-    /// fewer, which the Analyzer leaves out), and the map's bombs, walls, BPM and format version</summary>
-    public class ParityModelInput
-    {
-        public List<Cube> Red { get; set; } = new List<Cube>();
-        public List<Cube> Blue { get; set; } = new List<Cube>();
-        public List<Bomb> Bombs { get; set; } = new List<Bomb>();
-        public List<Wall> Walls { get; set; } = new List<Wall>();
-        public float Bpm { get; set; }
-        public string MapVersion { get; set; } = "";
-    }
+public class ParityModelInput
+{
+    /// <summary>Preprocessed cubes of the left hand, empty when it has too few notes</summary>
+    public List<Cube> Red { get; set; } = [];
+    public List<Cube> Blue { get; set; } = [];
+    public List<Bomb> Bombs { get; set; } = [];
+    public List<Wall> Walls { get; set; } = [];
+    public float Bpm { get; set; }
+    public string MapVersion { get; set; } = "";
+}
 
-    public static class ParityModel
-    {
-        /// <summary>The model the Analyzer uses; null = ParityPredictor</summary>
-        public static IParityModel Current { get; set; } = new Parity.MlParityModel();
-    }
+public static class ParityModel
+{
+    /// <summary>The model the analyzer uses; null for <see cref="ParityPredictor"/></summary>
+    public static IParityModel Current { get; set; } = new Parity.MlParityModel();
 }

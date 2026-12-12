@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beat Saber Analysis - {{SONG}}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+            padding: 20px;
+            min-height: 100vh;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header .subtitle {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .header .bpm {
+            font-size: 1.5em;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        .content {
+            padding: 40px;
+        }
+
+        .difficulty-selector {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .diff-btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: bold;
+            transition: all 0.3s;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        .diff-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+
+        .diff-btn.active {
+            transform: scale(1.05);
+            box-shadow: 0 6px 15px rgba(0,0,0,0.3);
+        }
+
+        .diff-Easy { background: #4CAF50; color: white; }
+        .diff-Normal { background: #2196F3; color: white; }
+        .diff-Hard { background: #FF9800; color: white; }
+        .diff-Expert { background: #F44336; color: white; }
+        .diff-ExpertPlus { background: #9C27B0; color: white; }
+
+        .difficulty-section {
+            display: none;
+        }
+
+        .difficulty-section.active {
+            display: block;
+            animation: fadeIn 0.5s;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        .stat-card h3 {
+            font-size: 0.9em;
+            opacity: 0.9;
+            margin-bottom: 10px;
+        }
+
+        .stat-card .value {
+            font-size: 2.5em;
+            font-weight: bold;
+        }
+
+        .patterns-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin: 30px 0;
+        }
+
+        .pattern-badge {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+            border: 2px solid #e0e0e0;
+        }
+
+        .pattern-badge .count {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .pattern-badge .label {
+            font-size: 0.9em;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .chart-container {
+            margin: 30px 0;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .top-swings {
+            margin-top: 30px;
+        }
+
+        .swing-item {
+            background: white;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .swing-item .rank {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #667eea;
+            width: 50px;
+        }
+
+        .swing-item .info {
+            flex: 1;
+            padding: 0 20px;
+        }
+
+        .swing-item .badge {
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.8em;
+            margin: 0 5px;
+        }
+
+        .badge-red { background: #ffcdd2; color: #c62828; }
+        .badge-blue { background: #bbdefb; color: #1565c0; }
+        .badge-reset { background: #fff9c4; color: #f57f17; }
+        .badge-bomb { background: #ffccbc; color: #bf360c; }
+
+        h2 {
+            color: #333;
+            margin: 30px 0 20px 0;
+            padding-bottom: 10px;
+            border-bottom: 3px solid #667eea;
+        }
+
+        .walls-section {
+            margin: 20px 0;
+        }
+
+        .wall-category {
+            background: white;
+            border-radius: 8px;
+            margin: 15px 0;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .wall-category-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 20px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: background 0.3s;
+        }
+
+        .wall-category-header:hover {
+            background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+        }
+
+        .wall-category-header .title {
+            font-weight: bold;
+            font-size: 1.1em;
+        }
+
+        .wall-category-header .count {
+            background: rgba(255,255,255,0.2);
+            padding: 5px 15px;
+            border-radius: 20px;
+        }
+
+        .wall-list {
+            display: none;
+            padding: 0;
+        }
+
+        .wall-list.expanded {
+            display: block;
+        }
+
+        .wall-item {
+            padding: 15px 20px;
+            border-bottom: 1px solid #eee;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+        }
+
+        .wall-item:last-child {
+            border-bottom: none;
+        }
+
+        .wall-item .property {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .wall-item .property .label {
+            font-size: 0.85em;
+            color: #666;
+            margin-bottom: 3px;
+        }
+
+        .wall-item .property .value {
+            font-weight: bold;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>{{SONG}}</h1>
+            <div class="subtitle">by {{ARTIST}} • Mapped by {{MAPPER}}</div>
+            <div class="bpm">♪ {{BPM}} BPM</div>
+        </div>
+
+        <div class="content">
+            <div class="difficulty-selector" id="difficultySelector"></div>
+            <div id="difficultyContent"></div>
+        </div>
+    </div>
+
+    <script>
+        // [{ Characteristic, Difficulty, Ratings, Patterns, DodgeWalls, CrouchWalls, HardestSwings }]
+        const difficulties = {{DATA}};
+
+        const entries = (values, card) => Object.entries(values).map(([name, value]) => card(name, value)).join('');
+        const badge = (text, style) => `<span class="badge badge-${style}">${text}</span>`;
+
+        const wallList = (title, id, walls) => `
+            <div class="wall-category">
+                <div class="wall-category-header" onclick="document.getElementById('${id}').classList.toggle('expanded')">
+                    <span class="title">${title}</span>
+                    <span class="count">${walls.length} walls</span>
+                </div>
+                <div id="${id}" class="wall-list">
+                    ${walls.map(wall => `<div class="wall-item">${entries(wall, (name, value) =>
+                        `<div class="property"><span class="label">${name}</span><span class="value">${value}</span></div>`)}</div>`).join('')}
+                </div>
+            </div>`;
+
+        const hardSwing = (swing, rank) => `
+            <div class="swing-item">
+                <div class="rank">#${rank + 1}</div>
+                <div class="info">
+                    <div>
+                        <strong>Beat:</strong> ${swing.Beat} |
+                        <strong>Difficulty:</strong> ${swing.Difficulty} |
+                        <strong>Angle:</strong> ${swing.Angle}° (${swing.Direction}) |
+                        <strong>Parity:</strong> ${swing.Parity}
+                    </div>
+                    <div style="margin-top: 5px;">${badge(swing.Hand + ' hand', swing.Hand.toLowerCase())} ${swing.Flags ? badge(swing.Flags, 'reset') : ''}</div>
+                </div>
+            </div>`;
+
+        function showDifficulty(index) {
+            const difficulty = difficulties[index];
+            document.querySelectorAll('.diff-btn').forEach((button, i) => button.classList.toggle('active', i === index));
+            document.getElementById('difficultyContent').innerHTML = `
+                <div class="stats-grid">${entries(difficulty.Ratings, (name, value) =>
+                    `<div class="stat-card"><h3>${name}</h3><div class="value">${value}</div></div>`)}</div>
+                <h2>Patterns</h2>
+                <div class="patterns-grid">${entries(difficulty.Patterns, (name, value) =>
+                    `<div class="pattern-badge"><div class="count">${Math.round(value * 10) / 10}</div><div class="label">${name.replace(/([a-z])([A-Z])/g, '$1 $2')}</div></div>`)}</div>
+                <h2>Walls</h2>
+                <div class="walls-section">
+                    ${wallList('Dodge walls', 'dodges', difficulty.DodgeWalls)}
+                    ${wallList('Crouch walls', 'crouches', difficulty.CrouchWalls)}
+                </div>
+                <h2>Hardest swings</h2>
+                <div class="top-swings">${difficulty.HardestSwings.map(hardSwing).join('')}</div>`;
+        }
+
+        document.getElementById('difficultySelector').innerHTML = difficulties.map((d, i) =>
+            `<button class="diff-btn diff-${d.Difficulty}" onclick="showDifficulty(${i})">${d.Characteristic} ${d.Difficulty}</button>`).join('');
+        showDifficulty(0);
+    </script>
+</body>
+</html>

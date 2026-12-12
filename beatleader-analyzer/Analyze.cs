@@ -1,94 +1,77 @@
-﻿using beatleader_analyzer.BeatmapScanner.Data;
-using beatleader_parser.Timescale;
+using Analyzer.BeatmapScanner.Algorithm;
+using beatleader_analyzer.BeatmapScanner.Data;
 using Parser.Map;
 using Parser.Map.Difficulty.V3.Base;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace beatleader_analyzer
+namespace beatleader_analyzer;
+
+/// <summary>Entry point of the analyzer: pass, tech and swing data of parsed maps.</summary>
+public class Analyze
 {
-    public class Analyze
+    private const int MinNotes = 20;
+
+    /// <summary>Rates one difficulty. Null when it has fewer than 20 notes or can't be rated.</summary>
+    /// <param name="diff">Map data from Beatleader-Parser</param>
+    /// <param name="characteristic">Difficulty characteristic (e.g. Standard)</param>
+    /// <param name="difficulty">Difficulty name (e.g. ExpertPlus)</param>
+    /// <param name="bpm">Initial map BPM</param>
+    /// <param name="speedMult">BPM and NJS multiplier of the speed modifier</param>
+    /// <param name="njsMult">NJS multiplier of custom modifiers</param>
+    /// <param name="strictAngle">Strict Angles modifier</param>
+    public Ratings GetRating(DifficultyV3 diff, string characteristic, string difficulty, float bpm, float speedMult = 1, float njsMult = 1, bool strictAngle = false)
     {
-        /// <summary>
-        /// Analyzer entry point (for single difficulty)
-        /// </summary>
-        /// <param name="diff">Map data from Beatleader-Parser</param>
-        /// <param name="characteristic">Difficulty characteristic (ie. Standard)</param>
-        /// <param name="difficulty">Difficulty name (ie. ExpertPlus)</param>
-        /// <param name="bpm">Initial map BPM</param>
-        /// <param name="speedMult">BPM and NJS Multiplier for speed modifiers</param>
-        /// <param name="njsMult">NJS Multiplier for custom modifiers</param>
-        /// <param name="strictAngle">Strict Angle modifier</param>
-        /// <returns>Filled Ratings object</returns>
-        public Ratings GetRating(DifficultyV3 diff, string characteristic, string difficulty, float bpm, float speedMult = 1, float njsMult = 1, bool strictAngle = false)
+        try
         {
-            try
-            {
-                if (diff.Notes.Count >= 20)
-                {
-                    Modifiers modifiers = new Modifiers(bpm, speedMult, njsMult, strictAngle) { MapVersion = diff.Version ?? "" };
-
-                    Ratings rating = Analyzer.BeatmapScanner.BeatmapScanner.Analyzer(diff.Notes, diff.Chains, 
-                        diff.Bombs, diff.Walls, modifiers);
-
-                    rating.Characteristic = characteristic;
-                    rating.Difficulty = difficulty;
-
-                    return rating;
-                }
-                else
-                {
-                    return null;
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                return null;
-            }
+            return Rate(diff, characteristic, difficulty, bpm, speedMult, njsMult, strictAngle);
         }
-
-        /// <summary>
-        /// Analyzer entry point (for multiple difficulties)
-        /// </summary>
-        /// <param name="beatmap">Beatmap data from Beatleader-Parser</param>
-        /// <param name="characteristic">Difficulty characteristic (ie. Standard)</param>
-        /// <param name="speedMult">BPM and NJS Multiplier for speed modifiers</param>
-        /// <param name="njsMult">NJS Multiplier for custom modifiers</param>
-        /// <param name="strictAngle">Strict Angle modifier</param>
-        /// <returns>Filled Ratings object</returns>
-        public List<Ratings> GetRating(BeatmapV3 beatmap, string characteristic, float speedMult = 1, float njsMult = 1, bool strictAngle = false)
+        catch (Exception ex)
         {
-            List<Ratings> ratings = [];
-            var data = beatmap.Info._difficultyBeatmapSets.FirstOrDefault(x => x._beatmapCharacteristicName == characteristic);
-
-            try
-            {
-                var bpm = beatmap.Info._beatsPerMinute;
-
-                foreach (var difficulty in beatmap.Difficulties.Where(x => x.Characteristic == characteristic))
-                {
-                    if (difficulty.Data.Notes.Count >= 20)
-                    {
-                        Modifiers modifiers = new Modifiers(bpm, speedMult, njsMult, strictAngle) { MapVersion = difficulty.Data.Version ?? "" };
-
-                        Ratings rating = Analyzer.BeatmapScanner.BeatmapScanner.Analyzer(difficulty.Data.Notes,
-                            difficulty.Data.Chains, difficulty.Data.Bombs, difficulty.Data.Walls, modifiers);
-
-                        rating.Characteristic = difficulty.Characteristic;
-                        rating.Difficulty = difficulty.Difficulty;
-
-                        ratings.Add(rating);
-                    }
-                }
-                return ratings;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                return null;
-            }
+            Console.WriteLine(ex.Message);
+            return null;
         }
+    }
+
+    /// <summary>Rates every difficulty of a characteristic that has at least 20 notes. Null when one can't be rated.</summary>
+    /// <param name="beatmap">Beatmap data from Beatleader-Parser</param>
+    /// <param name="characteristic">Difficulty characteristic (e.g. Standard)</param>
+    /// <param name="speedMult">BPM and NJS multiplier of the speed modifier</param>
+    /// <param name="njsMult">NJS multiplier of custom modifiers</param>
+    /// <param name="strictAngle">Strict Angles modifier</param>
+    public List<Ratings> GetRating(BeatmapV3 beatmap, string characteristic, float speedMult = 1, float njsMult = 1, bool strictAngle = false)
+    {
+        try
+        {
+            return beatmap.Difficulties
+                .Where(d => d.Characteristic == characteristic)
+                .Select(d => Rate(d.Data, d.Characteristic, d.Difficulty, beatmap.Info._beatsPerMinute, speedMult, njsMult, strictAngle))
+                .Where(rating => rating != null)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+            return null;
+        }
+    }
+
+    private static Ratings Rate(DifficultyV3 map, string characteristic, string difficulty, float bpm, float speedMult, float njsMult, bool strictAngle)
+    {
+        if (map.Notes.Count < MinNotes) return null;
+
+        var modifiers = new Modifiers
+        {
+            BaseBpm = bpm,
+            Speed = speedMult,
+            Njs = njsMult,
+            StrictAngles = strictAngle,
+            MapVersion = map.Version ?? "",
+        };
+        var rating = AnalyzeMap.Rate(map, modifiers);
+        rating.Characteristic = characteristic;
+        rating.Difficulty = difficulty;
+        return rating;
     }
 }

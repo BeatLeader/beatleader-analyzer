@@ -1,111 +1,65 @@
-﻿using static beatleader_analyzer.BeatmapScanner.Helper.Common;
-using beatleader_analyzer.BeatmapScanner.Helper;
 using Analyzer.BeatmapScanner.Data;
-using System.Collections.Generic;
+using beatleader_analyzer.BeatmapScanner.Helper;
 using System;
-using System.Threading.Tasks;
+using System.Collections.Generic;
+using static beatleader_analyzer.BeatmapScanner.Helper.Common;
 
-namespace Analyzer.BeatmapScanner.Algorithm
+namespace Analyzer.BeatmapScanner.Algorithm;
+
+/// <summary>How much the arm moves (repositioning) and the wrist turns (rotation) from one swing to the next.</summary>
+internal static class SwingMovement
 {
-    /// <summary>
-    /// Calculates movement between swings, measuring repositioning distance and rotation amount.
-    /// </summary>
-    public class SwingMovement
+    private const double SidewaysWeight = 0.6875;
+    private const double DriftWeight = 0.0625;
+
+    /// <summary><paramref name="swings"/>: one hand's, in time order</summary>
+    public static void Calculate(List<SwingData> swings)
     {
-        public static bool UseParallel { get; set; } = true;
-
-        public static void Calc(List<SwingData> swingData, bool isRightHand)
+        for (int i = 1; i < swings.Count; i++)
         {
-            CalcInternal(swingData, isRightHand);
+            var swing = swings[i];
+            double repositioning = SidewaysDistance(swings[i - 1], swing) * SidewaysWeight;
+            if (i > 1) repositioning += Drift(swings[i - 2], swings[i - 1], swing) * DriftWeight;
+            double rotation = Rotation(swings[i - 1], swing);
+
+            // A reset splits them between the swing and the one the player adds to get there
+            if (swing.ParityErrors)
+            {
+                repositioning /= 2;
+                rotation /= 2;
+            }
+            swing.RepositioningDistance = repositioning;
+            swing.RotationAmount = rotation;
         }
+    }
 
-        private static void CalcInternal(List<SwingData> swingData, bool isRightHand)
-        {
-            if (swingData.Count < 2)
-            {
-                return;
-            }
+    // From the previous swing's exit to the entry, across the swing: movement along it is part of the swing
+    private static double SidewaysDistance(SwingData previous, SwingData swing)
+    {
+        double deltaX = swing.EntryPosition.x - previous.ExitPosition.x;
+        double deltaY = swing.EntryPosition.y - previous.ExitPosition.y;
+        double perpendicular = (swing.Direction + 90) * Math.PI / 180;
+        return Math.Abs(deltaX * Math.Cos(perpendicular) + deltaY * Math.Sin(perpendicular));
+    }
 
-            var cosValues = new double[swingData.Count];
-            var sinValues = new double[swingData.Count];
-            
-            for (int i = 0; i < swingData.Count; i++)
-            {
-                double radians = ConvertDegreesToRadians(swingData[i].Direction);
-                cosValues[i] = Math.Cos(radians);
-                sinValues[i] = Math.Sin(radians);
-            }
+    // Movement of the middle of the last two swings
+    private static double Drift(SwingData oldest, SwingData previous, SwingData swing)
+    {
+        var middle = Middle(previous);
+        var (fromX, fromY) = Middle(middle, Middle(oldest));
+        var (toX, toY) = Middle(Middle(swing), middle);
+        double deltaX = toX - fromX, deltaY = toY - fromY;
+        return Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+    }
 
-            void ForContent(int i)
-            {
-                double repositioningDistance = 0;
+    private static (double x, double y) Middle(SwingData swing) => Middle(swing.EntryPosition, swing.ExitPosition);
 
-                (double x, double y) currentSwingPosition = (0, 0);
-                (double x, double y) previousSwingPosition = (0, 0);
+    private static (double x, double y) Middle((double x, double y) a, (double x, double y) b) => ((a.x + b.x) / 2, (a.y + b.y) / 2);
 
-                // Single swing perpendicular repositioning
-                if (i > 0)
-                {
-                    currentSwingPosition = swingData[i].EntryPosition;
-                    previousSwingPosition = swingData[i - 1].ExitPosition;
-
-                    (double x, double y) posChangeVector = (currentSwingPosition.x - previousSwingPosition.x, currentSwingPosition.y - previousSwingPosition.y);
-                    (double x, double y) projectionVector = (Math.Cos((swingData[i].Direction + 90) * Math.PI / 180), Math.Sin((swingData[i].Direction + 90) * Math.PI / 180));
-                    repositioningDistance = Math.Abs(posChangeVector.x * projectionVector.x + posChangeVector.y * projectionVector.y) * 0.6875;
-                }
-
-                // 2-swing average total repositioning
-                if (i > 1)
-                {
-                    (double x, double y) swingAPos = ((swingData[i].EntryPosition.x + swingData[i].ExitPosition.x) / 2, (swingData[i].EntryPosition.y + swingData[i].ExitPosition.y) / 2);
-                    (double x, double y) swingBPos = ((swingData[i - 1].EntryPosition.x + swingData[i - 1].ExitPosition.x) / 2, (swingData[i - 1].EntryPosition.y + swingData[i - 1].ExitPosition.y) / 2);
-                    (double x, double y) swingCPos = ((swingData[i - 2].EntryPosition.x + swingData[i - 2].ExitPosition.x) / 2, (swingData[i - 2].EntryPosition.y + swingData[i - 2].ExitPosition.y) / 2);
-
-                    (double x, double y) avgAB = ((swingAPos.x + swingBPos.x) / 2, (swingAPos.y + swingBPos.y) / 2);
-                    (double x, double y) avgBC = ((swingBPos.x + swingCPos.x) / 2, (swingBPos.y + swingCPos.y) / 2);
-
-                    (double x, double y) avgDelta = (avgAB.x - avgBC.x, avgAB.y - avgBC.y);
-                    double distance = Math.Sqrt(avgDelta.x * avgDelta.x + avgDelta.y * avgDelta.y);
-
-                    repositioningDistance += distance * 0.0625;
-                }
-
-                // Rotation
-                double rotationAmount = 0.0;
-                if (i > 0)
-                {
-                    double angleDifference = AngleDifference(
-                        DotDirections.DifficultyDirection(swingData[i - 1]),
-                        DotDirections.DifficultyDirection(swingData[i]));
-                    rotationAmount = Math.Abs(angleDifference);
-                    if (!swingData[i].ParityErrors) rotationAmount = Math.Abs(rotationAmount - 180);
-
-                    rotationAmount /= 180;
-                }
-
-                // A reset splits rotation and repositioning between the real swing and the implied reset swing: halve them
-                if (swingData[i].ParityErrors)
-                {
-                    repositioningDistance /= 2;
-                    rotationAmount /= 2;
-                }
-
-                swingData[i].RepositioningDistance = repositioningDistance;
-                swingData[i].RotationAmount = rotationAmount;
-            }
-
-            // UseParallel = false runs sequentially (e.g. for debug capture or benchmarking)
-            if (UseParallel)
-            {
-                Parallel.For(1, swingData.Count, ForContent);
-            }
-            else
-            {
-                for (int i = 1; i < swingData.Count; i++)
-                {
-                    ForContent(i);
-                }
-            }
-        }
+    // 0 when the swing goes straight back (straight on for a reset), 1 for half a turn away from that
+    private static double Rotation(SwingData previous, SwingData swing)
+    {
+        double turn = Math.Abs(AngleDifference(DotDirections.WristDirection(previous), DotDirections.WristDirection(swing)));
+        return (swing.ParityErrors ? turn : Math.Abs(turn - 180)) / 180;
     }
 }
