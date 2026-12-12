@@ -12,7 +12,8 @@ namespace Analyzer.BeatmapScanner.Parity;
 
 /// <summary>
 /// The model's inputs that describe one swing: its notes, the time around it, the other hand, bombs and walls. Port of
-/// dataset.py (build) of beatsaber-replays-ai-2's paritymodel.
+/// dataset.py (build) of beatsaber-replays-ai-2's paritymodel. The NJS is left out on purpose: the same notes are the same swings
+/// at any NJS.
 /// </summary>
 internal sealed class SwingFeatures
 {
@@ -30,7 +31,7 @@ internal sealed class SwingFeatures
         "head_sin", "head_cos", "tail_sin", "tail_cos", "pre_sin", "pre_cos", "pre_dot",
         "notes_log", "pattern", "chain", "chain_dx", "chain_dy", "duration",
         "gap_s", "gap_beats", "gap_s_log", "gap_beats_log", "next_gap_s_log", "head_gap_s_log",
-        "njs", "beat_s",
+        "beat_s",
         "other_dt", "other_x", "other_y", "other_sin", "other_cos", "other_dot", "other_same_time", "other_gap_log",
         "bombs", "bombs_side", "bomb_dx", "bomb_dy", "bomb_above", "bomb_below", "bomb_avoid",
         "walls", "wall_crouch", "wall_dx",
@@ -120,7 +121,6 @@ internal sealed class SwingFeatures
         row["notes_log"] = Math.Log(swing.Cubes.Count);
         row["pattern"] = swing.Cubes.Count > 1 ? 1 : 0;
         row["duration"] = Math.Min(swing.EndSeconds - swing.StartSeconds, 2);
-        row["njs"] = swing.Njs / 20;
         if (head.Chain)
         {
             row["chain"] = 1;
@@ -262,9 +262,12 @@ internal sealed class SwingFeatures
 
         public void SetAngle(string sine, string cosine, double degrees)
         {
-            this[sine] = Math.Sin(ToRadians(degrees));
-            this[cosine] = Math.Cos(ToRadians(degrees));
+            this[sine] = WithoutNoise(Math.Sin(ToRadians(degrees)));
+            this[cosine] = WithoutNoise(Math.Cos(ToRadians(degrees)));
         }
+
+        // cos(90 degrees) is 6e-17: the trees would split on it
+        private static double WithoutNoise(double value) => Math.Abs(value) < 1e-9 ? 0 : value;
 
         public float[] ToFloats() => values.Select(v => (float)v).ToArray();
     }

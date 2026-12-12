@@ -19,8 +19,11 @@ single swing, and for everything when `ParityModel.Current` is null.
 ## Results
 
 On 1,219 test maps that the model never saw, in wrong predictions on pairs of swings (does the parity alternate or not):
-1,966 for `ParityPredictor`, 782 for the model. On the pairs where 90% of the players agree: 1,275 and 310. The mean error
-of the directions went from 10.6 to 5.1 degrees.
+1,989 for `ParityPredictor`, 809 for the model. On the pairs where 90% of the players agree: 1,300 and 353. The mean error
+of the directions went from 10.6 to 5.6 degrees.
+
+The model doesn't know the NJS, so the same notes get the same swings at any NJS. An earlier version had it as an input and
+was slightly better (782 wrong pairs, 5.1 degrees).
 
 ## Same inputs in C# and Python
 

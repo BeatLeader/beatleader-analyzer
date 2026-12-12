@@ -142,7 +142,7 @@ public class MlParityModel : IParityModel
             writer.Write(cubes.Count);
             foreach (var cube in cubes)
             {
-                foreach (float value in new[] { cube.Seconds, cube.BpmTime, cube.JsonTime, cube.Njs }) writer.Write(value);
+                foreach (float value in new[] { cube.Seconds, cube.BpmTime, cube.JsonTime }) writer.Write(value);
                 writer.Write(cube.Direction);
                 foreach (int value in new[] { cube.X, cube.Y, cube.CutDirection, cube.TailLine, cube.TailLayer }) writer.Write(value);
                 foreach (bool value in new[] { cube.Head, cube.Pattern, cube.Tail, cube.Chain, cube.BombAvoidance }) writer.Write(value);

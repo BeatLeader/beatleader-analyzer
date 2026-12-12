@@ -9,10 +9,12 @@ namespace Analyzer.BeatmapScanner.Algorithm;
 internal static class NoteGrouping
 {
     private const float SameTimeSeconds = 0.001f;
-    // Distance between two notes in meters of jump: the notes of a slider are closer than the first, and notes closer than
-    // the second are always one swing (reversed or misaligned sliders)
-    private const float SliderMaxDistance = 1.3f;
-    private const float AlwaysGroupedDistance = 0.2f;
+    // Longest time between two notes of one swing, where top players stop hitting them together (docs/ratings.md). In seconds
+    // and not in distance: the NJS doesn't change how a pattern is played.
+    private const float SliderMaxSeconds = 0.07f;
+    private const float DotSliderMaxSeconds = 0.055f;
+    // Notes closer than this are always one swing (reversed or misaligned sliders)
+    private const float AlwaysGroupedSeconds = 0.02f;
 
     /// <summary><paramref name="cubes"/> in time order</summary>
     public static List<List<Cube>> Group(List<Cube> cubes)
@@ -35,18 +37,21 @@ internal static class NoteGrouping
             float seconds = Math.Abs(cube.Seconds - group[^1].Seconds);
             if (seconds >= SameTimeSeconds)
             {
-                float distance = seconds * cube.Njs;
                 float beats = cube.JsonTime - head.JsonTime;
                 float cells = Math.Max(Math.Max(Math.Abs(head.X - cube.X), Math.Abs(head.Y - cube.Y)), 1);
 
-                bool isSlider = ContinuesSlider(head, cube) && distance < SliderMaxDistance && beats <= (beatsPerCell ?? 1000) * cells * 2;
-                if (!isSlider && distance > AlwaysGroupedDistance) break;
+                bool isSlider = ContinuesSlider(head, cube) && seconds <= MaxSeconds(head, cube) && beats <= (beatsPerCell ?? 1000) * cells * 2;
+                if (!isSlider && seconds > AlwaysGroupedSeconds) break;
                 beatsPerCell ??= beats / cells;
             }
             group.Add(cube);
         }
         return group;
     }
+
+    // A slider that starts with a dot, or stays in place, has no path to follow
+    private static float MaxSeconds(Cube head, Cube cube) =>
+        head.IsDot || (head.X == cube.X && head.Y == cube.Y) ? DotSliderMaxSeconds : SliderMaxSeconds;
 
     // Whether the note can be part of a slider that starts at head: it has to be in the direction of the arrows. Dots take
     // the direction of the slider.

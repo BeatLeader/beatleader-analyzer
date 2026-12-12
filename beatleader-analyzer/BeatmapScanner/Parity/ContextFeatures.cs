@@ -28,7 +28,7 @@ internal sealed record HandRows(List<ParitySwing> Swings, float[][] Rows)
 /// </summary>
 internal static class ContextFeatures
 {
-    public const int PairCount = 7, HandCount = 7, PhysicsCount = 5, MapCount = 16;
+    public const int PairCount = 7, HandCount = 7, PhysicsCount = 5, MapCount = 15;
 
     private static readonly int[] UpCuts = [0, 4, 5], DownCuts = [1, 6, 7], SideCuts = [2, 3];
 
@@ -135,7 +135,7 @@ internal static class ContextFeatures
         [
             Mean("gap_beats_log"), Mean("pre_dot"),
             NumpyMath.Mean(rows.Select(r => r[SwingFeatures.Index["head_cut_0"]] + r[SwingFeatures.Index["head_cut_1"]]).ToArray()),
-            Mean("pattern"), (float)Column(rows, "bombs").Average(bombs => bombs > 0 ? 1.0 : 0.0), Mean("njs"), Mean("beat_s"), Mean("dens_all_1s"),
+            Mean("pattern"), (float)Column(rows, "bombs").Average(bombs => bombs > 0 ? 1.0 : 0.0), Mean("beat_s"), Mean("dens_all_1s"),
             (float)(repeats / pairs), (float)(slowRepeats / pairs), (float)(sameDirection / pairs),
             version, (float)Math.Log(rows.Count / seconds),
             CutShare(rows, UpCuts), CutShare(rows, DownCuts), CutShare(rows, SideCuts),

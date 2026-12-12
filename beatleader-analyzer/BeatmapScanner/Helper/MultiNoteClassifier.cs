@@ -31,7 +31,7 @@ internal static class MultiNoteClassifier
         var notes = swing.Cubes;
         if (notes.Count == 1) return Single;
         if (notes.Any(n => Math.Abs(n.BpmTime - notes[0].BpmTime) > SameTimeBeats)) return IsCurved(notes) ? CurvedSlider : Slider;
-        if (notes.Count == 2 && IsAlongDirection(notes[0], notes[1], swing.Direction))
+        if (notes.Count == 2 && IsAlongArrows(notes[0], notes[1]))
         {
             if (AreAdjacent(notes[0], notes[1])) return Stack;
             return IsSlanted(notes[0], notes[1]) ? SlantedWindow : Window;
@@ -66,20 +66,26 @@ internal static class MultiNoteClassifier
         int columns = Math.Abs(a.X - b.X), rows = Math.Abs(a.Y - b.Y);
         if (columns == 0 || rows == 0 || columns == rows) return false;
 
-        double angle = Math.Atan2(b.Y - a.Y, b.X - a.X) * 180.0 / Math.PI;
-        return !IsSameDir(angle, DirectionToDegree[a.CutDirection] + a.AngleOffset, 5.0);
+        return !IsSameDir(AngleBetween(a, b), ArrowAngle(a), 5.0);
     }
 
-    // Whether the line between the notes goes the way of the swing, in either order
-    private static bool IsAlongDirection(Cube a, Cube b, double direction)
+    // Whether the line between the notes goes the way of one of their arrows, in either order. Not the way of the swing: that's
+    // how players hit it, which can be far from the arrows.
+    private static bool IsAlongArrows(Cube a, Cube b)
     {
-        int columns = b.X - a.X, rows = b.Y - a.Y;
-        return direction switch
+        if (a.IsDot && b.IsDot) return true;
+
+        double line = AngleBetween(a, b);
+        bool IsAlong(Cube note)
         {
-            >= 67.5 and <= 112.5 or >= 247.5 and <= 292.5 => columns == 0 && rows != 0,
-            <= 22.5 or >= 337.5 or >= 157.5 and <= 202.5 => rows == 0 && columns != 0,
-            > 22.5 and < 67.5 or > 202.5 and < 247.5 => columns * rows > 0,
-            _ => columns * rows < 0,
-        };
+            if (note.IsDot) return false;
+            double arrow = ArrowAngle(note);
+            return IsSameDir(line, arrow) || IsSameDir(line + 180, arrow);
+        }
+        return IsAlong(a) || IsAlong(b);
     }
+
+    private static double AngleBetween(Cube a, Cube b) => Math.Atan2(b.Y - a.Y, b.X - a.X) * 180.0 / Math.PI;
+
+    private static double ArrowAngle(Cube note) => DirectionToDegree[note.CutDirection] + note.AngleOffset;
 }

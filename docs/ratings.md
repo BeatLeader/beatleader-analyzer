@@ -18,6 +18,18 @@ the windows changes the scale of both ratings: recalibrate them after (last sect
   hand's slow notes lower the averages of the windows. The x1.1 buff makes up for it.
 - Walls were fitted on fail rates from attempts: crouches (x2) are much harder than dodges (x1.1).
 
+## Notes of one swing
+
+`NoteGrouping` groups notes by the time between them, with limits from the replays of 8,100 maps:
+
+| | Hit in one swing by top players | Limit |
+| --- | --- | --- |
+| An arrow, then a note along its direction | 98% up to 0.07 s, none from 0.075 s | 0.07 s |
+| A dot first | most up to 0.055 s, 3 to 30% at 0.06-0.07 s | 0.055 s |
+| Anything else | all up to 0.02 s | 0.02 s |
+
+The limit was a distance (1.3 m of NJS x time), so the sliders of a map changed with its NJS.
+
 ## Pass
 
 Average of the hardest 4, 8, 16 and 32 seconds of the map, times the hand balance, the linear bonus and a scale.

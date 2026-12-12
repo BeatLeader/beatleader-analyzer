@@ -19,7 +19,6 @@ public class ParitySwing
     public double StartBeat { get; }
     public double EndBeat { get; }
     public double Direction { get; }
-    public double Njs { get; }
     public bool AvoidsBombs { get; }
 
     public Cube Head => Cubes[0];
@@ -33,7 +32,6 @@ public class ParitySwing
         StartBeat = Round(Head.JsonTime);
         EndBeat = Round(Tail.JsonTime);
         Direction = Round(Head.Direction);
-        Njs = Round(Head.Njs);
         AvoidsBombs = Cubes.Any(c => c.BombAvoidance);
     }
 
