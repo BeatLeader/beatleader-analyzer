@@ -58,15 +58,17 @@ internal static class MultiNoteClassifier
         return false;
     }
 
-    // Two notes with the same arrow, which doesn't point from one to the other (a knight's move apart, for example)
+    // Two notes whose line isn't straight or diagonal (a knight's move apart, for example), unless their arrows differ or are
+    // turned to point from one to the other. A dot goes with any arrow.
     private static bool IsSlanted(Cube a, Cube b)
     {
-        if (a.IsDot || a.CutDirection != b.CutDirection) return false;
+        if (!a.IsDot && !b.IsDot && a.CutDirection != b.CutDirection) return false;
 
         int columns = Math.Abs(a.X - b.X), rows = Math.Abs(a.Y - b.Y);
         if (columns == 0 || rows == 0 || columns == rows) return false;
 
-        return !IsSameDir(AngleBetween(a, b), ArrowAngle(a), 5.0);
+        var arrow = a.IsDot ? b : a;
+        return arrow.IsDot || !IsSameDir(AngleBetween(a, b), ArrowAngle(arrow), 5.0);
     }
 
     // Whether the line between the notes goes the way of one of their arrows, in either order. Not the way of the swing: that's
