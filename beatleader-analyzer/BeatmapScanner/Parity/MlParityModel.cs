@@ -35,7 +35,15 @@ public class MlParityModel : IParityModel
         List<Cube>[] hands = [input.Red, input.Blue];
         foreach (var cube in hands.SelectMany(cubes => cubes)) cube.ParityDirection = cube.Direction;
 
-        var predictions = PredictCached(input);
+        var predictions = PredictCached(new ParityModelInput
+        {
+            Red = input.Red,
+            Blue = input.Blue,
+            Bombs = input.Bombs,
+            Walls = GridWalls.Select(input.Walls),
+            Bpm = input.Bpm,
+            MapVersion = input.MapVersion,
+        });
         for (int hand = 0; hand < 2; hand++)
         {
             if (predictions[hand] is ParityPrediction prediction) Apply(prediction, hands[hand], new HandFrame(IsMirrored: hand == 0));

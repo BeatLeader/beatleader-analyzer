@@ -8,6 +8,7 @@ they hit together, and the direction of their cuts. It's trained on replays of t
 | --- | --- |
 | `MlParityModel` | runs the steps below, applies the result to the notes, remembers the last maps |
 | `ParitySwing`, `HandFrame` | the swings as the model sees them: the left hand is mirrored into a right hand |
+| `GridWalls` | leaves out the walls out of the 4x3 grid |
 | `ParityFeatures`, `SwingFeatures`, `ContextFeatures` | the model's inputs |
 | `ParityNetwork` (`parity_nn.onnx`) | neural network that reads both hands: scores of the parities, of resets, of merged swings, and directions |
 | `GradientBoostedTrees` (`parity_trees.gzbin`) | trees for the parity and the resets |
@@ -24,6 +25,18 @@ of the directions went from 10.6 to 5.6 degrees.
 
 The model doesn't know the NJS, so the same notes get the same swings at any NJS. An earlier version had it as an input and
 was slightly better (782 wrong pairs, 5.1 degrees).
+
+## Walls out of the grid
+
+`MlParityModel.Predict` leaves out the walls that don't touch the 4x3 grid and cuts the others to its 4 columns
+(`GridWalls`). The model was trained with all the walls: on the test maps, leaving these out changes no parity, and the mean
+error of the directions goes from 5.636 to 5.634 degrees.
+
+The walls of the outer columns stay. Leaving them out too makes it worse: 848 wrong pairs instead of 809, and still 868 (5.73
+degrees) with a model trained without them.
+
+`Evaluate` doesn't filter them, so `parityml-verify` still compares the same inputs as Python. If `dataset.py` filters them
+too one day, move the filter to `Evaluate`.
 
 ## Same inputs in C# and Python
 
