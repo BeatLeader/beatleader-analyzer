@@ -30,6 +30,12 @@ public class MlParityModel : IParityModel
     /// <summary>Off to measure the model's speed</summary>
     public static bool UseCache { get; set; } = true;
 
+    /// <summary>
+    /// Research only (Benchmark parityoracle): changes a hand's prediction (hand 0 left, 1 right) before it's applied, to
+    /// rate a map with the players' own swings. Null in production.
+    /// </summary>
+    public static Func<int, ParityPrediction, ParityPrediction>? Adjust { get; set; }
+
     public void Predict(ParityModelInput input)
     {
         List<Cube>[] hands = [input.Red, input.Blue];
@@ -46,7 +52,8 @@ public class MlParityModel : IParityModel
         });
         for (int hand = 0; hand < 2; hand++)
         {
-            if (predictions[hand] is ParityPrediction prediction) Apply(prediction, hands[hand], new HandFrame(IsMirrored: hand == 0));
+            if (predictions[hand] is ParityPrediction prediction)
+                Apply(Adjust?.Invoke(hand, prediction) ?? prediction, hands[hand], new HandFrame(IsMirrored: hand == 0));
             else ParityPredictor.Predict(hands[hand], isRightHand: hand == 1, input.Bombs);
         }
     }

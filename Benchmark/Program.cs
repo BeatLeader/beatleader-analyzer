@@ -26,6 +26,8 @@ internal static class Program
                                             compares the C# model with the Python one on reference maps
           paritybench <parity maps folder> [count]
                                             time per map with and without the model
+          parityoracle <labels.json.gz> <parity maps folder> <output.csv>
+                                            ratings with the model and with the players' own swings in its place
           --maps <folder>[;<folder>...]     map caches of the parity commands (default: maps). Missing maps are
                                             downloaded from BeatSaver into the first one.
         """;
@@ -66,6 +68,9 @@ internal static class Program
                 break;
             case "paritybench" when args.Count > 1:
                 await ParityModelSpeed.Run(args[1], int.Parse(Argument(2, "200")), new MapCache(mapFolders));
+                break;
+            case "parityoracle" when args.Count > 3:
+                await ParityOracle.Run(args[1], args[2], args[3], new MapCache(mapFolders));
                 break;
             default:
                 Console.WriteLine(Usage);
