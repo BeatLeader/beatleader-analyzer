@@ -7,12 +7,6 @@ namespace beatleader_analyzer.BeatmapScanner.Data;
 
 public class Ratings
 {
-    /// <summary>Base of <see cref="TechPassFactor"/></summary>
-    public const double TechPassBase = 1.25408;
-
-    /// <summary>The tech rating's factor for the map's pass: near 0 on very easy maps, near 1 on hard ones.</summary>
-    public static double TechPassFactor(double pass) => 1.0 - Math.Pow(TechPassBase, -pass);
-
     public string Characteristic { get; set; }
     public string Difficulty { get; set; }
     public double PassRating { get; set; }

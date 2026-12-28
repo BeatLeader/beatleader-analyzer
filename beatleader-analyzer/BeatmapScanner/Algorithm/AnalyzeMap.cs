@@ -28,8 +28,8 @@ internal static class AnalyzeMap
         SwingSpeed.HalveFalseResets(swings, red, blue);
         SwingDifficulty.Calculate(swings, modifiers, walls);
         double pass = PassRating.Calculate(red, blue, swings, modifiers);
-        // With the pass before its linear bonus. Sorts the swings by tech.
-        double tech = TechRating.Calculate(swings, pass, modifiers);
+        // Sorts the swings by tech
+        double tech = TechRating.Calculate(swings, modifiers);
         SortByTime(swings, s => s.Cubes[0].BpmTime);
 
         double linearShare = swings.Count > 0 ? swings.Count(s => s.IsLinear) / (double)swings.Count : 0;

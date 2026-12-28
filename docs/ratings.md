@@ -50,16 +50,27 @@ Average of the hardest 4, 8, 16 and 32 seconds of the map, times the hand balanc
 
 ## Tech
 
-    swing tech = angle strain^1.25 + 6 x rotation^1.25      (half of it for resets)
-    tech       = 6 x average of the top half of the swings x (1 - 1.25408^-pass)
+    swing tech = (angle strain^1.25 + 6 x rotation^1.25) x (1 - e^(-swings per second / 8))^2      (half of it for resets)
+    tech       = 22 x average of the top half of the swings
 
 - Only wrist work counts. Repositioning is arm movement and belongs to pass: without it, tech fits better how much players'
   acc drops below the Acc AI's prediction.
 - Angle strain and rotation each make about half of the tech of the hardest swings.
 - Resets count half: players don't see them as tech, and reset maps would have the top tech ratings.
 - The powers spread the top of the tech ratings. They were 1 and 1.5, and 2 and 1.5 before that.
+- Speed: each swing's wrist work counts with the time the hand has for it (the gap to its previous swing, in real time, so
+  speed modifiers raise it). It replaced a factor of the whole map's pass, `1 - 1.25408^-pass`, on two problems: a slow map
+  with a lot of tech could end up above a fast one with the same tech, and one fast section raised the pass, and so the tech of
+  every swing of the map, even with no tech in it.
+- Speed reference 8 and power 2, from a sweep on portaBLe's Balance Goals with the tech level matched each time (median tech
+  of the 6+ star maps). The reference barely matters (5 to 24). The power does: higher, tech-heavy maps' ceiling and the
+  progression of pp with stars improve, but the top stars pay more and easy maps lose their tech. 2 is the highest that keeps
+  the 6-13 star ceiling within 3%. Against the pass factor: tech-heavy -3.0% -> -1.8% against maps of the same stars,
+  progression 0.543 -> 0.561, 6-13 star ceiling 2.2% -> 2.7% off, acc-heavy -2.8% -> -4.0%. Power 1 lost on tech-heavy maps
+  and progression; 0.5 on nearly everything.
 - The scale has no effect on the balance by itself: tech pp is proportional to it, and RatingAPI's `PpFormula.TechWeight`
   and `TechTopKnee` follow it.
+  6, then 22 with the speed weight: the 89th percentile stays at 7.05; the median goes 4.28 -> 3.80, the 99th 11.53 -> 12.28.
 
 ## Sustained jumps
 
