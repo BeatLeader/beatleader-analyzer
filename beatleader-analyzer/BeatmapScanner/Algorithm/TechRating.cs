@@ -13,8 +13,8 @@ namespace Analyzer.BeatmapScanner.Algorithm;
 /// </summary>
 public static class TechRating
 {
-    // Tech pp is proportional to it: RatingAPI's PpFormula.TechWeight and TechTopKnee go with it. portaBLe settings Tech.*.
-    public static double Scale { get; set; } = 22.0;
+    // Tech pp is proportional to it: RatingAPI's PpFormula.TechWeight goes with it. portaBLe settings Tech.*.
+    public static double Scale { get; set; } = 25.3;
     private const double StrainPower = 1.25;
     private const double RotationWeight = 6.0;
     private const double RotationPower = 1.25;
@@ -25,6 +25,13 @@ public static class TechRating
     public static double SpeedReference { get; set; } = 8.0;
     // The weight to this power: above 1, slow swings lose more of their tech
     public static double SpeedPower { get; set; } = 2.0;
+    // The share of their wrist work linear swings keep (straight back along the previous swing, after a linear one): a stream
+    // keeps the wrist at one angle, so its strain isn't tech, but the speed weight made it most of the tech of fast linear maps
+    public static double LinearWeight { get; set; } = 0.1;
+    // The map's tech, Pivot x (tech / Pivot)^Power: below 1, it spreads the low maps and pulls in the top ones, which are left
+    // where they are at the pivot
+    public static double Power { get; set; } = 1.0;
+    public static double Pivot { get; set; } = 6.0;
 
     /// <summary>The weight of a swing's wrist work in speed weighted tech</summary>
     public static double SpeedWeight(double swingsPerSecond) =>
@@ -45,10 +52,12 @@ public static class TechRating
             // Players don't see resets as tech: without this, reset maps get the top tech ratings
             if (swing.ParityErrors) swing.SwingTech /= 2;
             swing.SwingTech *= SpeedWeight(swing.SwingFrequency * modifiers.Speed);
+            if (swing.IsLinear) swing.SwingTech *= LinearWeight;
         }
 
         swings.Sort((a, b) => a.SwingTech.CompareTo(b.SwingTech));
         double averageTech = swings.Skip(swings.Count / 2).Average(s => s.SwingTech);
-        return Scale * averageTech;
+        double tech = Scale * averageTech;
+        return tech > 0 ? Pivot * Math.Pow(tech / Pivot, Power) : 0;
     }
 }

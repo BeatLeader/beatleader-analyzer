@@ -50,8 +50,9 @@ Average of the hardest 4, 8, 16 and 32 seconds of the map, times the hand balanc
 
 ## Tech
 
-    swing tech = (angle strain^1.25 + 6 x rotation^1.25) x (1 - e^(-swings per second / 8))^2      (half of it for resets)
-    tech       = 22 x average of the top half of the swings
+    swing tech = (angle strain^1.25 + 6 x rotation^1.25) x (1 - e^(-swings per second / 8))^2      (half of it for resets,
+                 a tenth of it for linear swings)
+    tech       = 25.3 x average of the top half of the swings
 
 - Only wrist work counts. Repositioning is arm movement and belongs to pass: without it, tech fits better how much players'
   acc drops below the Acc AI's prediction.
@@ -68,9 +69,15 @@ Average of the hardest 4, 8, 16 and 32 seconds of the map, times the hand balanc
   the 6-13 star ceiling within 3%. Against the pass factor: tech-heavy -3.0% -> -1.8% against maps of the same stars,
   progression 0.543 -> 0.561, 6-13 star ceiling 2.2% -> 2.7% off, acc-heavy -2.8% -> -4.0%. Power 1 lost on tech-heavy maps
   and progression; 0.5 on nearly everything.
+- Linear swings (straight back along the previous swing, after a linear one) keep a tenth of their wrist work
+  (`LinearWeight`). A vertical swing is 22.5 degrees off the neutral angle, so a stream keeps a small strain at one angle, and
+  the speed weight made it 76-81% of the tech of fast linear maps (Saw-Saw. Expert+ 3.36 -> 7.75). With 0.1: 3.22, balance
+  about the same; 0.25 still left it at 4.06.
 - The scale has no effect on the balance by itself: tech pp is proportional to it, and RatingAPI's `PpFormula.TechWeight`
-  and `TechTopKnee` follow it.
-  6, then 22 with the speed weight: the 89th percentile stays at 7.05; the median goes 4.28 -> 3.80, the 99th 11.53 -> 12.28.
+  follows it. 6, then 22 with the speed weight: the 89th percentile stays at 7.05; the median goes 4.28 -> 3.80, the 99th
+  11.53 -> 12.28. 25.3 with the linear weight, for the same median tech of the 6+ star maps.
+- `Power` and `Pivot` (off: power 1): the tech as Pivot x (tech / Pivot)^Power, to spread the low ratings and pull in the top
+  ones. 0.8 around 6 gives the median 4.28 and top 18 of the pass factor's ratings.
 
 ## Sustained jumps
 

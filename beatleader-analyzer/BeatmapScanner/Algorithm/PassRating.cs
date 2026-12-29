@@ -10,12 +10,12 @@ namespace Analyzer.BeatmapScanner.Algorithm;
 /// Pass rating: the average swing difficulty of the map's hardest 4, 8, 16 and 32 seconds, lowered when one hand does most
 /// of the work. docs/ratings.md tells how the constants were chosen.
 /// </summary>
-internal static class PassRating
+public static class PassRating
 {
     // Recalibrate it when the swing difficulty or the windows change
     private const double Scale = 0.6917;
     // Nerf of maps played with one hand only
-    private const double OneHandNerf = 0.343;
+    public static double OneHandNerf { get; set; } = 0.343;
 
     // Real time: windows counted in swings would only last a few seconds on fast maps
     private static readonly double[] WindowSeconds = [4, 8, 16, 32];
@@ -26,10 +26,10 @@ internal static class PassRating
 
     // Linear swings have almost no stress even though the arm covers the whole height, which underrates mostly linear maps
     private const double LinearBonusStart = 0.3;
-    private const double LinearBonusSlope = 0.15;
+    public static double LinearBonusSlope { get; set; } = 0.15;
 
     /// <summary>The pass before <see cref="LinearBonus"/>. Swings in time order.</summary>
-    public static double Calculate(List<SwingData> red, List<SwingData> blue, List<SwingData> both, Modifiers modifiers)
+    internal static double Calculate(List<SwingData> red, List<SwingData> blue, List<SwingData> both, Modifiers modifiers)
     {
         if (both.Count == 0) return 0;
 
