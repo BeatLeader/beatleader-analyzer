@@ -76,6 +76,13 @@ Average of the hardest 4, 8, 16 and 32 seconds of the map, times the hand balanc
 - The scale has no effect on the balance by itself: tech pp is proportional to it, and RatingAPI's `PpFormula.TechWeight`
   follows it. 6, then 22 with the speed weight: the 89th percentile stays at 7.05; the median goes 4.28 -> 3.80, the 99th
   11.53 -> 12.28. 25.3 with the linear weight, for the same median tech of the 6+ star maps.
+- Power 2 -> 1.5, scale 25.3 -> 18.1 (2026-12-30): against prod's tech (pass factor), power 2 gave 0.72 of it under 2 notes per
+  second and 1.16 over 8 (GET GET DOWN ExpertPlus 16.77 -> 9.94), and a wider scale (10th / 99th percentile 1.44 / 13.1 against
+  1.93 / 11.5). 1.5 with prod's median (4.30): 1.03 / 0.99 / 1.00 / 1.04 from 3 to 8 notes per second, 1.30 under 2, 1.13 over 8,
+  rank correlation with prod 0.935 -> 0.954, GET GET DOWN 12.44. Power 1 / 0.5 gave slow maps 2.2 / 3.8 times prod's tech and the
+  top 100's progression 0.584 -> 0.512 / 0.472 (1.5: 0.573); a speed reference of 5, or Power 0.9 to pull in the top, did worse.
+- Scale 18.1 -> 13.92, with RatingAPI's `PpFormula.TechWeight` 4.0961 -> 5.325 (the same tech pp): the top tech map at prod's
+  level, SONG REQUEST ExpertPlus 21.84 -> 16.8 (prod's top stasis 17.36), the median 3.31 (prod 4.28).
 - `Power` and `Pivot` (off: power 1): the tech as Pivot x (tech / Pivot)^Power, to spread the low ratings and pull in the top
   ones. 0.8 around 6 gives the median 4.28 and top 18 of the pass factor's ratings.
 

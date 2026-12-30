@@ -14,7 +14,9 @@ namespace Analyzer.BeatmapScanner.Algorithm;
 public static class TechRating
 {
     // Tech pp is proportional to it: RatingAPI's PpFormula.TechWeight goes with it. portaBLe settings Tech.*.
-    public static double Scale { get; set; } = 25.3;
+    // 13.92 (PpFormula.TechWeight 5.325, the same tech pp as 18.1 / 4.0961): the top tech map at prod's level, SONG REQUEST
+    // ExpertPlus 21.84 -> 16.8 (prod's top: stasis 17.36); the median 4.30 -> 3.31 (prod 4.28)
+    public static double Scale { get; set; } = 13.92;
     private const double StrainPower = 1.25;
     private const double RotationWeight = 6.0;
     private const double RotationPower = 1.25;
@@ -23,8 +25,10 @@ public static class TechRating
     // time for it is harder than the same turn with plenty. It replaced a factor of the whole map's pass, which slow tech maps
     // didn't feel and which a fast section raised for every swing of the map, even with no tech in it.
     public static double SpeedReference { get; set; } = 8.0;
-    // The weight to this power: above 1, slow swings lose more of their tech
-    public static double SpeedPower { get; set; } = 2.0;
+    // The weight to this power: above 1, slow swings lose more of their tech. 2 took too much from slow tech maps (against prod's
+    // pass factor: 0.72 of prod's tech under 2 notes per second, 1.16 over 8; GET GET DOWN ExpertPlus 16.77 -> 9.94); 1.5 is flat
+    // from 3 to 8 notes per second (1.30 under 2, 1.13 over 8), with Scale 18.1 for prod's median tech (4.28).
+    public static double SpeedPower { get; set; } = 1.5;
     // The share of their wrist work linear swings keep (straight back along the previous swing, after a linear one): a stream
     // keeps the wrist at one angle, so its strain isn't tech, but the speed weight made it most of the tech of fast linear maps
     public static double LinearWeight { get; set; } = 0.1;
